@@ -105,7 +105,7 @@ async def chat_endpoint(
     response.headers["X-Trace-Id"] = trace_id
 
     thread_id = payload.thread_id or uuid.uuid4().hex
-    run_id = uuid.uuid4().hex
+    run_id = trace_id
 
     graph = getattr(request.app.state, "graph", None)
     if graph is None:
@@ -185,7 +185,7 @@ async def chat_stream_endpoint(
     trace_id = str(x_trace_id or getattr(request.state, "trace_id", uuid.uuid4().hex))
 
     thread_id = payload.thread_id or uuid.uuid4().hex
-    run_id = uuid.uuid4().hex
+    run_id = trace_id
 
     graph = getattr(request.app.state, "graph", None)
     if graph is None:
