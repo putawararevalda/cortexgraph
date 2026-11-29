@@ -46,7 +46,12 @@ def get_langfuse_client(force_reload: bool = False) -> Any:
     settings = get_settings()
     pub = (settings.langfuse_public_key or os.environ.get("LANGFUSE_PUBLIC_KEY", "")).strip()
     sec = (settings.langfuse_secret_key or os.environ.get("LANGFUSE_SECRET_KEY", "")).strip()
-    host = settings.langfuse_host or os.environ.get("LANGFUSE_HOST", "https://cloud.langfuse.com")
+    host = (
+        settings.langfuse_host
+        or os.environ.get("LANGFUSE_HOST")
+        or os.environ.get("LANGFUSE_BASE_URL")
+        or "https://cloud.langfuse.com"
+    )
 
     try:
         from langfuse import Langfuse
