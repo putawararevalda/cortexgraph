@@ -12,6 +12,7 @@ dependencies = [
     "uvicorn[standard]>=0.32.0",
     "langgraph>=0.2.35",
     "langchain-core>=0.3.0",
+    "langchain-openai>=0.2.0",
     "chromadb>=0.5.15",
     "structlog>=24.4.0",
     "langfuse>=2.53.0",
@@ -26,6 +27,8 @@ dependencies = [
     "pypdf>=5.0.0",
     "fastmcp>=3.2.4",
     "mcp>=1.0.0",
+    "pyyaml>=6.0.0",
+    "python-dateutil>=2.9.0",
 ]
 
 [project.optional-dependencies]

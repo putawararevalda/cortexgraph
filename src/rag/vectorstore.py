@@ -130,9 +130,49 @@ class OpenAIEmbeddingFunctionWrapper:
         """ChromaDB embedding function identifier."""
         return "openai"
 
-    def embed_query(self, query: str) -> list[float]:
-        """Embed a single query string."""
-        return self([query])[0]
+    def embed_query(
+        self,
+        query: str | Sequence[str] | None = None,
+        input: str | Sequence[str] | None = None,
+        *args: Any,
+        **kwargs: Any,
+    ) -> list[float] | list[list[float]]:
+        """Embed query string(s) supporting ChromaDB, LangChain, and direct call signatures.
+
+        - If called by ChromaDB: embed_query(input=['query1', ...]) -> returns list[list[float]] (Embeddings)
+        - If called by LangChain: embed_query('query') or embed_query(query='query') -> returns list[float]
+        """
+        target = query if query is not None else input
+        if target is None and args:
+            target = args[0]
+        if target is None and "text" in kwargs:
+            target = kwargs["text"]
+
+        if isinstance(target, (list, tuple)):
+            return self(list(target))
+
+        if isinstance(target, str):
+            # If explicitly called with input=... containing a list or called as list of texts
+            return self([target])[0]
+
+        return self([str(target or "")])[0]
+
+    def embed_documents(
+        self,
+        texts: Sequence[str] | None = None,
+        input: Sequence[str] | None = None,
+        *args: Any,
+        **kwargs: Any,
+    ) -> list[list[float]]:
+        """Embed multiple documents supporting texts, input, or positional argument."""
+        target = texts if texts is not None else input
+        if target is None and args:
+            target = args[0]
+        if target is None and "documents" in kwargs:
+            target = kwargs["documents"]
+        if target is None:
+            return []
+        return self(list(target))
 
     def __call__(self, input: Sequence[str]) -> list[list[float]]:
         """Generate embedding vectors for input texts."""

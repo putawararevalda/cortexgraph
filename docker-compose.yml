@@ -10,7 +10,7 @@ services:
       - IS_PERSISTENT=TRUE
       - ANONYMIZED_TELEMETRY=FALSE
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8000/api/v1/heartbeat || exit 1"]
+      test: ["CMD-SHELL", "bash -c 'cat < /dev/null > /dev/tcp/localhost/8000' || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -33,7 +33,10 @@ services:
     environment:
       - CHROMA_HOST=chromadb
       - CHROMA_PORT=8000
-      - AUTO_ONTOLOGY_MCP_URL=${AUTO_ONTOLOGY_MCP_URL:-http://host.docker.internal:3003/mcp}
+      - AUTO_ONTOLOGY_MCP_URL=${AUTO_ONTOLOGY_MCP_URL:-http://auto-ontology-mcp:3003/mcp}
+      - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY:-}
+      - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY:-}
+      - LANGFUSE_HOST=${LANGFUSE_HOST:-https://cloud.langfuse.com}
     volumes:
       - ./data:/app/data
     healthcheck:

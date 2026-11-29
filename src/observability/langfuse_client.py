@@ -110,6 +110,9 @@ def get_langfuse_runnable_config(
     callbacks: list[Any] = []
     if configured:
         try:
+            # Ensure Langfuse singleton client is initialized so CallbackHandler and decorators resolve it
+            get_langfuse_client()
+
             from langfuse.langchain import CallbackHandler
 
             pub_key = (

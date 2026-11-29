@@ -122,10 +122,31 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     app.state.graph = graph
 
+    # 4. Initialize Langfuse Client if configured
+    try:
+        from src.observability.langfuse_client import get_langfuse_client, is_langfuse_configured
+
+        if is_langfuse_configured():
+            lf_client = get_langfuse_client()
+            if lf_client is not None:
+                logger.info("Langfuse observability client initialized.")
+    except Exception as exc:
+        logger.warning("Langfuse client initialization bypassed: %s", exc)
+
     logger.info("FastAPI application lifespan startup completed.")
     yield
 
     # Shutdown: Teardown checkpointer and persistent resources
+    try:
+        from src.observability.langfuse_client import get_langfuse_client, is_langfuse_configured
+
+        if is_langfuse_configured():
+            lf_client = get_langfuse_client()
+            if lf_client is not None and hasattr(lf_client, "flush"):
+                lf_client.flush()
+    except Exception as exc:
+        logger.warning("Error flushing Langfuse client: %s", exc)
+
     if checkpointer_cm is not None:
         try:
             await checkpointer_cm.__aexit__(None, None, None)
