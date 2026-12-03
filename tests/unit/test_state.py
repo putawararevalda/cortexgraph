@@ -375,3 +375,19 @@ class TestCheckpointerPersistence:
         async with get_checkpointer(settings=settings) as checkpointer:
             assert checkpointer is not None
             assert hasattr(checkpointer, "aget_tuple")
+
+    @pytest.mark.asyncio
+    async def test_sqlite_checkpointer_does_not_require_postgres_module(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import sys
+
+        monkeypatch.setitem(sys.modules, "langgraph.checkpoint.postgres", None)
+        monkeypatch.setitem(sys.modules, "langgraph.checkpoint.postgres.aio", None)
+
+        db_path = str(tmp_path / "sqlite_only_test.db")
+        settings = Settings(checkpointer_type="sqlite", sqlite_db_path=db_path)
+
+        async with get_checkpointer(settings=settings) as checkpointer:
+            assert checkpointer is not None
+            assert hasattr(checkpointer, "aget_tuple")

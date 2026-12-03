@@ -1,16 +1,20 @@
 """Persistent checkpointer factory and lifecycle managers for CortexGraph."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Literal
-
-from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from typing import TYPE_CHECKING, Any, Literal
 
 from src.config import Settings, get_settings
 
-AnyCheckpointer = AsyncSqliteSaver | AsyncPostgresSaver
+if TYPE_CHECKING:
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+logger = logging.getLogger(__name__)
+
+AnyCheckpointer = "AsyncSqliteSaver | AsyncPostgresSaver"
 
 
 def verify_thread_id_config(config: dict[str, Any] | None) -> str:
@@ -42,7 +46,7 @@ def verify_thread_id_config(config: dict[str, Any] | None) -> str:
 async def create_sqlite_checkpointer(
     db_path: str = "./data/cortex_state.db",
     setup_tables: bool = True,
-) -> AsyncIterator[AsyncSqliteSaver]:
+) -> AsyncIterator["AsyncSqliteSaver"]:
     """Async context manager creating and initializing an AsyncSqliteSaver.
 
     Args:
@@ -52,6 +56,8 @@ async def create_sqlite_checkpointer(
     Yields:
         Initialized AsyncSqliteSaver instance.
     """
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
     if db_path != ":memory:" and not db_path.startswith("file:"):
         path = Path(db_path)
         if path.parent and not path.parent.exists():
@@ -60,6 +66,7 @@ async def create_sqlite_checkpointer(
     async with AsyncSqliteSaver.from_conn_string(db_path) as saver:
         if setup_tables:
             await saver.setup()
+        logger.info("Initialized persistent SQLite checkpointer (db_path=%s).", db_path)
         yield saver
 
 
@@ -67,7 +74,7 @@ async def create_sqlite_checkpointer(
 async def create_postgres_checkpointer(
     conn_string: str,
     setup_tables: bool = True,
-) -> AsyncIterator[AsyncPostgresSaver]:
+) -> AsyncIterator["AsyncPostgresSaver"]:
     """Async context manager creating and initializing an AsyncPostgresSaver.
 
     Args:
@@ -77,9 +84,12 @@ async def create_postgres_checkpointer(
     Yields:
         Initialized AsyncPostgresSaver instance.
     """
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
     async with AsyncPostgresSaver.from_conn_string(conn_string) as saver:
         if setup_tables:
             await saver.setup()
+        logger.info("Initialized persistent PostgreSQL checkpointer.")
         yield saver
 
 
@@ -88,7 +98,7 @@ async def get_checkpointer(
     settings: Settings | None = None,
     checkpointer_type: Literal["sqlite", "postgres"] | None = None,
     setup_tables: bool = True,
-) -> AsyncIterator[AnyCheckpointer]:
+) -> AsyncIterator[Any]:
     """Factory creating the appropriate checkpointer based on configuration.
 
     Supports SQLite for local development and PostgreSQL for Docker/production.
