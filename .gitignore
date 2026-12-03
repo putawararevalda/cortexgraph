@@ -47,6 +47,8 @@ htmlcov/
 chroma_data/
 .chroma/
 *.db
+*.db-shm
+*.db-wal
 *.sqlite3
 data/chroma_db/
 data/test_persist/

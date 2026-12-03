@@ -34,11 +34,14 @@ services:
       - CHROMA_HOST=chromadb
       - CHROMA_PORT=8000
       - AUTO_ONTOLOGY_MCP_URL=${AUTO_ONTOLOGY_MCP_URL:-http://auto-ontology-mcp:3003/mcp}
+      - AUTO_ONTOLOGY_MCP_TOKEN=${AUTO_ONTOLOGY_MCP_TOKEN:-}
       - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY:-}
       - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY:-}
       - LANGFUSE_HOST=${LANGFUSE_HOST:-https://cloud.langfuse.com}
+      - LANGFUSE_BASE_URL=${LANGFUSE_BASE_URL:-${LANGFUSE_HOST:-https://cloud.langfuse.com}}
     volumes:
       - ./data:/app/data
+      - ./src:/app/src
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 10s

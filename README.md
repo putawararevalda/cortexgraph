@@ -205,3 +205,8 @@ Access the Swagger UI at `http://localhost:8000/docs` and healthcheck at `http:/
 ```bash
 docker compose up --build
 ```
+
+If you are running self-hosted **NVIDIA Auto-Ontology** and/or **Langfuse** on external Docker/Podman networks (`auto-ontology_default` and `langfuse_default`), use the external-network overlay file and configure `.env` accordingly (e.g. `LANGFUSE_HOST=http://langfuse-langfuse-web-1:3000`, `AUTO_ONTOLOGY_MCP_TOKEN=<token>`):
+```bash
+docker compose -f docker-compose.yml -f docker-compose.external.yml up --build
+```

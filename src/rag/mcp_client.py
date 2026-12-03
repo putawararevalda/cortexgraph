@@ -92,15 +92,10 @@ LOCAL_SQL_REGISTRY: list[tuple[re.Pattern[str], dict[str, Any]]] = [
 ]
 
 
-def _get_local_sql_fallback(query: str) -> dict[str, Any] | None:
-    """Retrieve pre-computed Wide World Importers SQL answer for offline/fallback execution."""
-    for pattern, payload in LOCAL_SQL_REGISTRY:
-        if pattern.search(query):
-            return dict(payload)
-
+def _is_relational_query(query: str) -> bool:
+    """Check if query targets the Wide World Importers relational schema."""
     clean = query.lower()
-    # Check if query targets the Wide World Importers relational schema
-    if any(
+    return any(
         k in clean
         for k in [
             "wide world",
@@ -114,7 +109,16 @@ def _get_local_sql_fallback(query: str) -> dict[str, Any] | None:
             "database query",
             "sql",
         ]
-    ):
+    )
+
+
+def _get_local_sql_fallback(query: str) -> dict[str, Any] | None:
+    """Retrieve pre-computed Wide World Importers SQL answer for offline/fallback execution."""
+    for pattern, payload in LOCAL_SQL_REGISTRY:
+        if pattern.search(query):
+            return dict(payload)
+
+    if _is_relational_query(query):
         return {
             "answer": f"Retrieved structured relational data for Wide World Importers: '{query}'.",
             "sql": 'SELECT "CustomerID", "CustomerName", "CreditLimit" FROM "sales"."Customers" LIMIT 5;',
@@ -154,17 +158,20 @@ class AutoOntologyMcpClient:
     def __init__(
         self,
         mcp_url: str | None = None,
+        auth_token: str | None = None,
         transport: Any | None = None,
-        timeout: float = 30.0,
+        timeout: float = 120.0,
     ) -> None:
         """Initialize the Auto-Ontology MCP client.
 
         Args:
             mcp_url: Configurable MCP HTTP endpoint URL (defaults to AUTO_ONTOLOGY_MCP_URL).
+            auth_token: Optional Bearer / API token for MCP server authentication.
             transport: Optional custom FastMCP transport or in-memory server instance for testing.
             timeout: Tool execution timeout in seconds.
         """
         self.mcp_url = mcp_url or get_settings().auto_ontology_mcp_url
+        self.auth_token = auth_token if auth_token is not None else get_settings().auto_ontology_mcp_token
         self.transport = transport
         self.timeout = timeout
 
@@ -172,7 +179,8 @@ class AutoOntologyMcpClient:
         """Create a FastMCP Client session context."""
         if self.transport is not None:
             return Client(self.transport, timeout=self.timeout)
-        return Client(self.mcp_url, timeout=self.timeout)
+        auth = self.auth_token if self.auth_token else None
+        return Client(self.mcp_url, auth=auth, timeout=self.timeout)
 
     async def check_answerable(self, query: str) -> bool:
         """Pre-flight check verifying if the semantic layer covers the entities in the query.
@@ -192,21 +200,45 @@ class AutoOntologyMcpClient:
 
                 coverage: float = 0.0
                 if isinstance(data, dict):
-                    coverage = float(data.get("coverage", 0.0))
+                    inner = data.get("data")
+                    if isinstance(inner, dict):
+                        coverage = float(inner.get("coverage", 0.0))
+                    else:
+                        coverage = float(data.get("coverage", 0.0))
                 elif hasattr(data, "coverage"):
                     coverage = float(getattr(data, "coverage", 0.0))
                 elif isinstance(data, (bool, int, float)):
                     coverage = float(data)
 
-                is_covered = coverage > 0.0
+                if coverage > 0.0:
+                    logger.info(
+                        "mcp_check_answerable",
+                        query=query,
+                        coverage=coverage,
+                        is_covered=True,
+                        mcp_latency_ms=round(latency_ms, 2),
+                    )
+                    return True
+
+                if _is_relational_query(query):
+                    logger.info(
+                        "mcp_check_answerable_relational_fallback",
+                        query=query,
+                        coverage=coverage,
+                        is_covered=True,
+                        reason="Covered by Wide World Importers relational schema",
+                        mcp_latency_ms=round(latency_ms, 2),
+                    )
+                    return True
+
                 logger.info(
                     "mcp_check_answerable",
                     query=query,
                     coverage=coverage,
-                    is_covered=is_covered,
+                    is_covered=False,
                     mcp_latency_ms=round(latency_ms, 2),
                 )
-                return is_covered
+                return False
         except Exception as exc:
             latency_ms = (time.perf_counter() - start_time) * 1000
             # If FastMCP is unreachable, check if covered by local Wide World Importers semantic model
@@ -301,12 +333,13 @@ _default_client: AutoOntologyMcpClient | None = None
 
 def get_mcp_client(
     mcp_url: str | None = None,
+    auth_token: str | None = None,
     transport: Any | None = None,
 ) -> AutoOntologyMcpClient:
     """Retrieve or create an AutoOntologyMcpClient instance."""
     global _default_client
-    if transport is not None or mcp_url is not None:
-        return AutoOntologyMcpClient(mcp_url=mcp_url, transport=transport)
+    if transport is not None or mcp_url is not None or auth_token is not None:
+        return AutoOntologyMcpClient(mcp_url=mcp_url, auth_token=auth_token, transport=transport)
     if _default_client is None:
         _default_client = AutoOntologyMcpClient()
     return _default_client

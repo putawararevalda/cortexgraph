@@ -1,0 +1,20 @@
+# Optional Compose override for attaching CortexGraph API to pre-existing
+# external Docker/Podman networks (e.g., self-hosted Auto-Ontology & Langfuse).
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.external.yml up --build
+
+services:
+  api:
+    networks:
+      - default
+      - auto-ontology
+      - langfuse
+
+networks:
+  auto-ontology:
+    name: auto-ontology_default
+    external: true
+  langfuse:
+    name: langfuse_default
+    external: true

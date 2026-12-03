@@ -70,6 +70,9 @@ class Settings(BaseSettings):
     auto_ontology_mcp_url: str = Field(
         default="http://localhost:3003/mcp", alias="AUTO_ONTOLOGY_MCP_URL"
     )
+    auto_ontology_mcp_token: str = Field(
+        default="", alias="AUTO_ONTOLOGY_MCP_TOKEN"
+    )
 
     # Telemetry and logging
     log_format: Literal["console", "json"] = Field(default="console", alias="LOG_FORMAT")
