@@ -35,6 +35,21 @@ class TestVectorStoreInitialization:
         assert len(q_vec) == 64
         assert wrapper.call_count == 2
 
+    def test_embedding_function_chromadb_tolist_compatibility(self) -> None:
+        """Verify ChromaDB 1.5.9 HttpClient convert_np_embeddings_to_list succeeds on embed_query."""
+        from chromadb.api.types import convert_np_embeddings_to_list
+
+        wrapper = OpenAIEmbeddingFunctionWrapper(api_key="sk-mock-offline-key", dimensions=64)
+        query_embeddings = wrapper.embed_query(input=["search query"])
+        assert isinstance(query_embeddings, list)
+        assert len(query_embeddings) == 1
+        assert hasattr(query_embeddings[0], "tolist")
+
+        converted = convert_np_embeddings_to_list(query_embeddings)  # type: ignore[arg-type]
+        assert isinstance(converted, list)
+        assert len(converted[0]) == 64
+        assert isinstance(converted[0], list)
+
     def test_vectorstore_default_collection_configuration(self) -> None:
         """Verify second_brain_notes collection is configured with cosine distance."""
         store = VectorStore(

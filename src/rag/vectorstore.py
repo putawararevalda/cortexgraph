@@ -18,6 +18,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+from numpy.typing import NDArray
 from pydantic import BaseModel, Field
 
 from src.config import Settings, get_settings
@@ -136,11 +138,11 @@ class OpenAIEmbeddingFunctionWrapper:
         input: str | Sequence[str] | None = None,
         *args: Any,
         **kwargs: Any,
-    ) -> list[float] | list[list[float]]:
+    ) -> NDArray[np.float32] | list[NDArray[np.float32]]:
         """Embed query string(s) supporting ChromaDB, LangChain, and direct call signatures.
 
-        - If called by ChromaDB: embed_query(input=['query1', ...]) -> returns list[list[float]] (Embeddings)
-        - If called by LangChain: embed_query('query') or embed_query(query='query') -> returns list[float]
+        - If called by ChromaDB: embed_query(input=['query1', ...]) -> returns list[NDArray[np.float32]] (Embeddings)
+        - If called by LangChain: embed_query('query') or embed_query(query='query') -> returns NDArray[np.float32]
         """
         target = query if query is not None else input
         if target is None and args:
@@ -163,7 +165,7 @@ class OpenAIEmbeddingFunctionWrapper:
         input: Sequence[str] | None = None,
         *args: Any,
         **kwargs: Any,
-    ) -> list[list[float]]:
+    ) -> list[NDArray[np.float32]]:
         """Embed multiple documents supporting texts, input, or positional argument."""
         target = texts if texts is not None else input
         if target is None and args:
@@ -174,8 +176,8 @@ class OpenAIEmbeddingFunctionWrapper:
             return []
         return self(list(target))
 
-    def __call__(self, input: Sequence[str]) -> list[list[float]]:
-        """Generate embedding vectors for input texts."""
+    def __call__(self, input: Sequence[str]) -> list[NDArray[np.float32]]:
+        """Generate embedding vectors for input texts as float32 numpy arrays for ChromaDB."""
         texts = list(input)
         if not texts:
             return []
@@ -184,31 +186,40 @@ class OpenAIEmbeddingFunctionWrapper:
         self.total_embeddings_generated += len(texts)
 
         if self.offline or self._client is None:
-            return [_deterministic_mock_embedding(t, dim=self.dimensions) for t in texts]
+            return [
+                np.asarray(_deterministic_mock_embedding(t, dim=self.dimensions), dtype=np.float32)
+                for t in texts
+            ]
 
         try:
             response = self._client.embeddings.create(
                 input=texts,
                 model=self.model_name,
             )
-            return [data.embedding for data in response.data]
+            return [np.asarray(data.embedding, dtype=np.float32) for data in response.data]
         except Exception as exc:
             logger.warning("OpenAI embedding API call failed (%s). Falling back to mock vector.", exc)
-            return [_deterministic_mock_embedding(t, dim=self.dimensions) for t in texts]
+            return [
+                np.asarray(_deterministic_mock_embedding(t, dim=self.dimensions), dtype=np.float32)
+                for t in texts
+            ]
 
 
-def _cosine_distance(a: list[float], b: list[float]) -> float:
+def _cosine_distance(
+    a: Sequence[float] | NDArray[np.float32],
+    b: Sequence[float] | NDArray[np.float32],
+) -> float:
     """Compute cosine distance between two float vectors."""
-    if len(a) != len(b) or not a:
+    if len(a) != len(b) or len(a) == 0:
         return 1.0
-    dot = sum(x * y for x, y in zip(a, b, strict=False))
-    norm_a = math.sqrt(sum(x * x for x in a))
-    norm_b = math.sqrt(sum(y * y for y in b))
+    dot = sum(float(x) * float(y) for x, y in zip(a, b, strict=False))
+    norm_a = math.sqrt(sum(float(x) * float(x) for x in a))
+    norm_b = math.sqrt(sum(float(y) * float(y) for y in b))
     if norm_a == 0.0 or norm_b == 0.0:
         return 1.0
     similarity = dot / (norm_a * norm_b)
     # Cosine distance = 1 - similarity
-    return max(0.0, min(2.0, 1.0 - similarity))
+    return float(max(0.0, min(2.0, 1.0 - similarity)))
 
 
 def _matches_where(metadata: dict[str, Any], where: dict[str, Any] | None) -> bool:
@@ -366,22 +377,23 @@ class InMemoryVectorCollection:
         ids: list[str],
         documents: list[str] | None = None,
         metadatas: list[dict[str, Any]] | None = None,
-        embeddings: list[list[float]] | None = None,
+        embeddings: Sequence[Sequence[float] | NDArray[np.float32]] | None = None,
         uris: list[str] | None = None,  # noqa: ARG002
     ) -> None:
         """Upsert records into the collection."""
         docs = documents or ["" for _ in ids]
         metas = metadatas or [{} for _ in ids]
 
-        if embeddings is None:
-            embeddings = self.embedding_function(docs)
+        resolved_embeddings: Sequence[Sequence[float] | NDArray[np.float32]] = (
+            embeddings if embeddings is not None else self.embedding_function(docs)
+        )
 
-        for doc_id, doc, meta, emb in zip(ids, docs, metas, embeddings, strict=False):
+        for doc_id, doc, meta, emb in zip(ids, docs, metas, resolved_embeddings, strict=False):
             self._records[doc_id] = {
                 "id": doc_id,
                 "document": doc,
                 "metadata": dict(meta),
-                "embedding": list(emb),
+                "embedding": [float(x) for x in emb],
             }
         self._save()
 
@@ -436,6 +448,7 @@ class InMemoryVectorCollection:
             }
 
         # Resolve query embedding
+        target_emb: Sequence[float] | NDArray[np.float32]
         if query_embeddings is not None and len(query_embeddings) > 0:
             target_emb = query_embeddings[0]
         elif query_texts is not None and len(query_texts) > 0:
