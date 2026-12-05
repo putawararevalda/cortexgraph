@@ -176,6 +176,7 @@ def intent_router(
     sys_template = get_prompt("intent_router")
     _, user_template = format_prompt("intent_router", summary=summary or "None", query=query)
 
+    sub_queries: dict[str, str] = {}
     try:
         structured_llm = model.with_structured_output(IntentClassification)
         classification: IntentClassification = structured_llm.invoke(
@@ -185,6 +186,11 @@ def intent_router(
             ]
         )
         classified_intent = classification.intent
+        if classified_intent == "hybrid_query":
+            rag_q = (classification.rag_query or "").strip()
+            sql_q = (classification.sql_query or "").strip()
+            if rag_q and sql_q:
+                sub_queries = {"rag_query": rag_q, "sql_query": sql_q}
     except Exception as exc:
         logger.warning("intent_router structured output failed, falling back to default: %s", exc)
         # Check if caller already specified explicit non-default intent
@@ -199,6 +205,7 @@ def intent_router(
         "original_query": query,
         "rewrite_count": 0,
         "generation_count": 0,
+        "sub_queries": sub_queries,
     }
 
 
@@ -1023,12 +1030,25 @@ _SOP_CLAUSE_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 
-def decompose_hybrid_query(query: str) -> dict[str, str]:
+def decompose_hybrid_query(
+    query: str,
+    sub_queries: dict[str, str] | None = None,
+) -> dict[str, str]:
     """Decompose a hybrid SOP+SQL query into vault RAG and clean SQL sub-queries.
 
-    Strips internal SOP/policy/escalation clauses before forwarding the relational
-    sub-question to NVIDIA Auto-Ontology MCP `ask_question`.
+    Prefers pre-decomposed LLM ``sub_queries`` from ``intent_router`` when both
+    ``rag_query`` and ``sql_query`` are non-empty, falling back to deterministic
+    ``_SOP_CLAUSE_PATTERNS`` regex stripping when absent or in offline/mocked runs.
     """
+    if sub_queries:
+        rag_q = str(sub_queries.get("rag_query") or "").strip()
+        sql_q = str(sub_queries.get("sql_query") or "").strip()
+        if rag_q and sql_q:
+            return {
+                "rag_query": rag_q,
+                "sql_query": sql_q,
+            }
+
     sql_query = query
     for pattern in _SOP_CLAUSE_PATTERNS:
         sql_query = pattern.sub(" ", sql_query)
@@ -1055,14 +1075,15 @@ async def hybrid_query_node(
 ) -> dict[str, Any]:
     """Dual-path node combining ChromaDB SOP retrieval, ContextGraph linking, and MCP SQL.
 
-    1. Decomposes the query to strip SOP clauses before calling Auto-Ontology MCP.
+    1. Uses pre-decomposed ``state["sub_queries"]`` from ``intent_router`` or falls
+       back to regex SOP-clause stripping before calling Auto-Ontology MCP.
     2. Retrieves matching SOP/policy chunks from ChromaDB (`data/wwi_sops/`).
     3. Hydrates `ContextGraph`, links retrieved SOP chunks, and runs `mcp_sql_node`.
     4. Evaluates deterministic `SemanticaRuleEvaluator` (`PolicyVerdict`) and records
        W3C PROV-O lineage (`SemanticaProvenanceRef`).
     """
     query = state.get("original_query") or _extract_user_query(state)
-    sub_queries = decompose_hybrid_query(query)
+    sub_queries = decompose_hybrid_query(query, sub_queries=state.get("sub_queries"))
 
     # Path 1: ChromaDB SOP / Policy Retrieval
     if retriever_fn is not None:

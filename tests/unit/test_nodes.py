@@ -11,6 +11,7 @@ from src.graph.nodes import (
     IntentClassification,
     QueryAnalysis,
     QueryRewrite,
+    decompose_hybrid_query,
     direct_responder,
     document_grader,
     hallucination_grader,
@@ -97,6 +98,83 @@ class TestIntentRouterNode:
 
         assert result["intent"] == "structured_data_query"
         assert result["original_query"] == "Show top 5 customers"
+        assert result["sub_queries"] == {}
+
+    def test_hybrid_query_intent_stores_decomposed_sub_queries_q32(self) -> None:
+        """Q3.2: intent_router stores LLM-rewritten rag_query and sql_query in state['sub_queries']."""
+        q32 = "Which open purchase orders are with high-risk suppliers flagged in our internal supplier risk SOP?"
+        mock_llm = MagicMock()
+        mock_structured = MagicMock()
+        mock_llm.with_structured_output.return_value = mock_structured
+        mock_structured.invoke.return_value = IntentClassification(
+            intent="hybrid_query",
+            reasoning="Combines internal supplier risk SOP watchlist with open purchase orders.",
+            rag_query="Which suppliers are flagged as high-risk in our internal supplier risk SOP?",
+            sql_query="Which open purchase orders are there, along with their suppliers?",
+        )
+
+        state = create_initial_state(original_query=q32)
+        result = intent_router(state, llm=mock_llm)
+
+        assert result["intent"] == "hybrid_query"
+        assert result["sub_queries"] == {
+            "rag_query": "Which suppliers are flagged as high-risk in our internal supplier risk SOP?",
+            "sql_query": "Which open purchase orders are there, along with their suppliers?",
+        }
+        assert "internal supplier risk SOP" not in result["sub_queries"]["sql_query"]
+        assert "supplier" in result["sub_queries"]["sql_query"].lower()
+        mock_llm.with_structured_output.assert_called_once_with(IntentClassification)
+
+    def test_structured_data_query_q41_q42_clears_sub_queries(self) -> None:
+        """Q4.1/Q4.2: structured_data_query classification resets stale sub_queries."""
+        for query in (
+            "Trace the W3C PROV-O order-to-cash lineage from Sales.Orders to Sales.Invoices and StockItemTransactions.",
+            "Verify cryptographic SHA-256 provenance integrity for the generated invoice audit report.",
+        ):
+            mock_llm = MagicMock()
+            mock_structured = MagicMock()
+            mock_llm.with_structured_output.return_value = mock_structured
+            mock_structured.invoke.return_value = IntentClassification(
+                intent="structured_data_query",
+                reasoning="Order-to-cash / invoice audit provenance requires Wide World Importers SQL.",
+            )
+
+            state = create_initial_state(
+                original_query=query,
+                sub_queries={"rag_query": "stale", "sql_query": "stale"},
+            )
+            result = intent_router(state, llm=mock_llm)
+
+            assert result["intent"] == "structured_data_query"
+            assert result["sub_queries"] == {}
+
+    def test_decompose_hybrid_query_prefers_predecomposed_and_falls_back(self) -> None:
+        """Prefer pre-decomposed sub_queries from intent_router; fall back to regex for Q1.3/Q3.1."""
+        q32 = "Which open purchase orders are with high-risk suppliers flagged in our internal supplier risk SOP?"
+        pre = {
+            "rag_query": "Which suppliers are flagged as high-risk in our internal supplier risk SOP?",
+            "sql_query": "Which open purchase orders are there, along with their suppliers?",
+        }
+        assert decompose_hybrid_query(q32, sub_queries=pre) == pre
+
+        # Fallback when sub_queries is absent or incomplete (Q1.3 & Q3.1)
+        q13 = (
+            "Which chilled stock items experienced cold-room temperatures above 5.0C, "
+            "and per our internal cold-chain SOP how should they be escalated?"
+        )
+        fb13 = decompose_hybrid_query(q13, sub_queries={})
+        assert fb13["rag_query"] == q13
+        assert "internal cold-chain SOP" not in fb13["sql_query"]
+        assert "5.0C" in fb13["sql_query"]
+
+        q31 = (
+            "Which stock items in Warehouse.StockItemHoldings are below ReorderLevel, "
+            "and per our internal supplier risk SOP how should chiller items be escalated?"
+        )
+        fb31 = decompose_hybrid_query(q31)
+        assert fb31["rag_query"] == q31
+        assert "internal supplier risk SOP" not in fb31["sql_query"]
+        assert "ReorderLevel" in fb31["sql_query"]
 
 
 class TestQueryAnalyzerNode:

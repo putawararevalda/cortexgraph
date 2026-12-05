@@ -41,6 +41,22 @@ class IntentClassification(BaseModel):
         ...,
         description="Brief explanation of the rationale for this intent classification.",
     )
+    rag_query: str | None = Field(
+        default=None,
+        description=(
+            "For 'hybrid_query' only: self-contained sub-query targeting internal SOPs, "
+            "policies, watchlists, or escalation rules in the knowledge vault. Null for other intents."
+        ),
+    )
+    sql_query: str | None = Field(
+        default=None,
+        description=(
+            "For 'hybrid_query' only: clean, self-contained relational SQL question for Wide World "
+            "Importers with all internal SOP/policy/escalation clauses rewritten out while preserving "
+            "all needed relational entities and joins (e.g., supplier, stock item, cold-room sensor). "
+            "Null for other intents."
+        ),
+    )
 
 
 class QueryAnalysis(BaseModel):
@@ -329,7 +345,10 @@ class PromptDefinition:
 PROMPT_INTENT_ROUTER = PromptDefinition(
     name="intent_router",
     version="1.1.0",
-    description="Classifies user query intent into chitchat, knowledge_query, structured_data_query, or clarify.",
+    description=(
+        "Classifies user query intent into chitchat, knowledge_query, structured_data_query, "
+        "hybrid_query, or clarify, and decomposes hybrid queries into rag_query and sql_query."
+    ),
     system_template=(
         "You are an expert intent classifier for CortexGraph, an agentic personal knowledge and database assistant.\n"
         "Analyze the user's message and ongoing conversation context to classify their intent into exactly one of:\n\n"
@@ -342,23 +361,56 @@ PROMPT_INTENT_ROUTER = PromptDefinition(
         "     * 'How does CRAG handle retrieval failure according to our architecture notes?'\n"
         "     * 'What are the core design principles in my obsidian vault?'\n\n"
         "2. 'structured_data_query':\n"
-        "   - The user asks numerical, analytical, aggregate, relational, or transactional questions about enterprise "
-        "business data, database tables, sales figures, revenue, inventory levels, order histories, stock items, customer "
-        "records, or operational metrics from the Wide World Importers (wideworldimporters) relational database.\n"
+        "   - The user asks numerical, analytical, aggregate, relational, temporal, or transactional questions about "
+        "enterprise business data, database tables, sales figures, revenue, inventory levels, order histories, "
+        "stock items, customer records, invoice audit lineage, or operational metrics from the Wide World Importers "
+        "(wideworldimporters) relational database.\n"
+        "   - IMPORTANT: Queries about order-to-cash invoice lineage (`Sales.Orders`, `Sales.Invoices`, "
+        "`StockItemTransactions`), fiscal net-sales formulas or source tables, W3C PROV-O lineage or SHA-256 "
+        "provenance verification for generated invoice audit reports, or temporal columns/tables such as "
+        "`Sales.Customers_Archive`, `LastEditedWhen`, `ValidFrom`, or `ValidTo` MUST ALWAYS be classified as "
+        "'structured_data_query' (NEVER 'knowledge_query').\n"
         "   - Examples:\n"
         "     * 'What were our total sales numbers for Q3 across all territories?'\n"
         "     * 'Show me the top 5 customers by order volume this year.'\n"
         "     * 'How many items of \"USB Powered Desk Fan\" do we currently have in stock in inventory?'\n"
         "     * 'List the recent orders placed by Tailspin Toys and their shipment status.'\n"
         "     * 'What is the average order value and total revenue per customer category in the database?'\n"
-        "     * 'Which suppliers delivered the most purchase orders last month?'\n\n"
-        "3. 'chitchat':\n"
+        "     * 'Which suppliers delivered the most purchase orders last month?'\n"
+        "     * 'Trace the W3C PROV-O order-to-cash lineage from Sales.Orders to Sales.Invoices and StockItemTransactions.'\n"
+        "     * 'Verify cryptographic SHA-256 provenance integrity for the generated invoice audit report.'\n"
+        "     * 'Detect any post-invoice customer edits where LastEditedWhen > InvoiceDate in Sales.Customers_Archive.'\n\n"
+        "3. 'hybrid_query':\n"
+        "   - The user combines a Wide World Importers relational/operational database question WITH internal SOPs, "
+        "policies, watchlists, or escalation rules stored in the knowledge vault.\n"
+        "   - When intent is 'hybrid_query', you MUST ALSO populate both 'rag_query' and 'sql_query':\n"
+        "     * 'rag_query': A self-contained question targeting the internal SOP, policy, watchlist, or escalation rules.\n"
+        "     * 'sql_query': REWRITE (do not merely strip) the relational part into a clean, grammatically complete, "
+        "self-contained database question for Wide World Importers. Remove all references to internal SOPs, policies, "
+        "watchlists, or escalation rules, while preserving every needed relational entity and join (e.g., suppliers, "
+        "stock items, cold-room sensors, purchase orders).\n"
+        "   - Hybrid decomposition examples:\n"
+        "     * User: 'Which chilled stock items experienced cold-room temperatures above 5.0C, and per our internal "
+        "cold-chain SOP how should they be escalated?'\n"
+        "       -> intent='hybrid_query'\n"
+        "       -> rag_query='What are the internal cold-chain SOP escalation rules for chilled stock items exposed to temperatures above 5.0C?'\n"
+        "       -> sql_query='Which chilled stock items experienced cold-room temperatures above 5.0C?'\n"
+        "     * User: 'Which stock items in Warehouse.StockItemHoldings are below ReorderLevel, and per our internal "
+        "supplier risk SOP how should chiller items be escalated?'\n"
+        "       -> intent='hybrid_query'\n"
+        "       -> rag_query='According to our internal supplier risk SOP, how should chiller stock items below ReorderLevel be escalated?'\n"
+        "       -> sql_query='Which stock items in Warehouse.StockItemHoldings are below ReorderLevel?'\n"
+        "     * User: 'Which open purchase orders are with high-risk suppliers flagged in our internal supplier risk SOP?'\n"
+        "       -> intent='hybrid_query'\n"
+        "       -> rag_query='Which suppliers are flagged as high-risk in our internal supplier risk SOP?'\n"
+        "       -> sql_query='Which open purchase orders are there, along with their suppliers?'\n\n"
+        "4. 'chitchat':\n"
         "   - Greetings, casual conversational turns, pleasantries, thanking, or inquiries about your identity.\n"
         "   - Examples:\n"
         "     * 'Hello! How are you doing today?'\n"
         "     * 'Who created you and what can you help me with?'\n"
         "     * 'Thanks for the help, that was awesome!'\n\n"
-        "4. 'clarify':\n"
+        "5. 'clarify':\n"
         "   - The user query is too ambiguous, severely underspecified, unintelligible, or missing critical context required "
         "to determine whether it refers to notes or database tables.\n"
         "   - Examples:\n"
@@ -366,9 +418,14 @@ PROMPT_INTENT_ROUTER = PromptDefinition(
         "     * 'Show me more.'\n"
         "     * 'What was that number again?' (without prior conversation context)\n\n"
         "Guidelines:\n"
-        "- If a query asks for specific numbers, counts, aggregates, financial figures, customer orders, or inventory items "
-        "from database tables, ALWAYS classify as 'structured_data_query'.\n"
-        "- If a query asks about technical concepts, personal thoughts, design rationale, or markdown notes, classify as 'knowledge_query'.\n\n"
+        "- If a query asks for specific numbers, counts, aggregates, financial figures, customer orders, inventory items, "
+        "order-to-cash invoice lineage, provenance verification, or temporal database history (ValidFrom/ValidTo/LastEditedWhen), "
+        "ALWAYS classify as 'structured_data_query' (with rag_query=null, sql_query=null).\n"
+        "- If a query combines Wide World Importers database entities with internal SOPs, policies, watchlists, or escalation "
+        "procedures, classify as 'hybrid_query' and populate both 'rag_query' and 'sql_query'.\n"
+        "- If a query asks only about technical concepts, personal thoughts, design rationale, or markdown notes, "
+        "classify as 'knowledge_query' (with rag_query=null, sql_query=null).\n"
+        "- For all intents other than 'hybrid_query', set rag_query=null and sql_query=null.\n\n"
         "Provide your classification and concise reasoning."
     ),
     user_template="Conversation Summary: {summary}\nUser Message: {query}",

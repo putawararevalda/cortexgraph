@@ -52,13 +52,20 @@ class _MockMcpClient:
         return dict(self.payload)
 
 
-def _mock_router_llm(intent: str) -> MagicMock:
+def _mock_router_llm(
+    intent: str,
+    *,
+    rag_query: str | None = None,
+    sql_query: str | None = None,
+) -> MagicMock:
     mock_llm = MagicMock()
     mock_structured = MagicMock()
     mock_llm.with_structured_output.return_value = mock_structured
     mock_structured.invoke.return_value = IntentClassification(
         intent=intent,  # type: ignore[arg-type]
         reasoning=f"Classified as {intent} for deterministic integration test.",
+        rag_query=rag_query,
+        sql_query=sql_query,
     )
     return mock_llm
 
@@ -289,6 +296,137 @@ class TestHybridDecompositionAndGraphFlow:
         assert final_state["is_grounded"] is False
         assert final_state["sql_artifact"] is None
         assert "not covered by the current semantic layer" in final_state["messages"][-1].content
+
+    @pytest.mark.asyncio
+    async def test_hybrid_query_q32_uses_intent_router_rewritten_sub_queries(self) -> None:
+        """Q3.2: hybrid_query_node uses intent_router's rewritten sql_query preserving supplier join."""
+        sop_chunk = RetrievedChunk(
+            chunk_id="wwi-supplier-sop-1",
+            content="High-risk watchlist suppliers: Fabrikam, Inc. Require dual-approval for open POs.",
+            source_path="data/wwi_sops/wwi_supplier_risk_reorder_sop.md",
+            heading_path="High-Risk Supplier Watchlist",
+            score=0.94,
+        )
+        mock_mcp = _MockMcpClient(
+            payload={
+                "answer": "Open purchase order 412 is with Fabrikam, Inc.",
+                "sql": (
+                    "SELECT po.PurchaseOrderID, s.SupplierName "
+                    "FROM Purchasing.PurchaseOrders po "
+                    "JOIN Purchasing.Suppliers s ON po.SupplierID = s.SupplierID "
+                    "WHERE po.IsOrderFinalized = 0;"
+                ),
+                "rows": [{"PurchaseOrderID": 412, "SupplierName": "Fabrikam, Inc."}],
+                "row_count": 1,
+                "latency_ms": 12.5,
+            }
+        )
+        rewritten_rag = "Which suppliers are flagged as high-risk in our internal supplier risk SOP?"
+        rewritten_sql = "Which open purchase orders are there, along with their suppliers?"
+        mock_llm = _mock_router_llm(
+            "hybrid_query",
+            rag_query=rewritten_rag,
+            sql_query=rewritten_sql,
+        )
+
+        def custom_router(state: Any) -> Any:
+            return intent_router(state, llm=mock_llm)
+
+        recorded_rag_queries: list[str] = []
+
+        def mock_retriever(state: Any) -> dict[str, Any]:
+            recorded_rag_queries.append(state.get("original_query", ""))
+            return {"retrieved_docs": [sop_chunk]}
+
+        async def custom_hybrid(state: Any) -> Any:
+            return await hybrid_query_node(state, client=mock_mcp, retriever_fn=mock_retriever)
+
+        graph = build_graph(
+            checkpointer=MemorySaver(),
+            node_overrides={
+                "intent_router": custom_router,
+                "hybrid_query_node": custom_hybrid,
+            },
+        )
+
+        q32 = "Which open purchase orders are with high-risk suppliers flagged in our internal supplier risk SOP?"
+        initial_state = create_initial_state(
+            original_query=q32,
+            messages=[HumanMessage(content=q32)],
+        )
+        final_state = await graph.ainvoke(
+            initial_state, config={"configurable": {"thread_id": "test-hybrid-q32"}}
+        )
+
+        assert final_state["intent"] == "hybrid_query"
+        assert final_state["sub_queries"] == {
+            "rag_query": rewritten_rag,
+            "sql_query": rewritten_sql,
+        }
+        assert recorded_rag_queries == [rewritten_rag]
+        assert mock_mcp.recorded_queries == [rewritten_sql]
+        assert "internal supplier risk SOP" not in mock_mcp.recorded_queries[0]
+        assert "suppliers" in mock_mcp.recorded_queries[0].lower()
+        assert final_state["policy_verdict"] is not None
+        assert final_state["provenance_ref"] is not None
+        assert final_state["provenance_ref"].chain_valid is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "qid,query",
+        [
+            (
+                "Q4.1",
+                "Trace the W3C PROV-O order-to-cash lineage from Sales.Orders to Sales.Invoices and StockItemTransactions.",
+            ),
+            (
+                "Q4.2",
+                "Verify cryptographic SHA-256 provenance integrity for the generated invoice audit report.",
+            ),
+        ],
+    )
+    async def test_q41_q42_route_to_mcp_sql_node_with_verdict_and_provenance(
+        self, qid: str, query: str
+    ) -> None:
+        """Q4.1/Q4.2: structured_data_query routes to mcp_sql_node and emits PolicyVerdict + SemanticaProvenanceRef."""
+        mock_mcp = _MockMcpClient(
+            payload={
+                "answer": f"Verified {qid} order-to-cash audit lineage.",
+                "sql": "SELECT TOP 5 o.OrderID, i.InvoiceID FROM Sales.Orders o JOIN Sales.Invoices i ON o.OrderID = i.OrderID;",
+                "rows": [{"OrderID": 1001, "InvoiceID": 5501}],
+                "row_count": 1,
+                "latency_ms": 9.0,
+            }
+        )
+        mock_llm = _mock_router_llm("structured_data_query")
+
+        def custom_router(state: Any) -> Any:
+            return intent_router(state, llm=mock_llm)
+
+        async def custom_sql(state: Any) -> Any:
+            return await mcp_sql_node(state, client=mock_mcp)
+
+        graph = build_graph(
+            checkpointer=MemorySaver(),
+            node_overrides={
+                "intent_router": custom_router,
+                "mcp_sql_node": custom_sql,
+            },
+        )
+        initial_state = create_initial_state(
+            original_query=query,
+            messages=[HumanMessage(content=query)],
+        )
+        final_state = await graph.ainvoke(
+            initial_state, config={"configurable": {"thread_id": f"test-{qid.lower()}"}}
+        )
+
+        assert final_state["intent"] == "structured_data_query"
+        assert mock_mcp.recorded_queries == [query]
+        assert final_state["sql_artifact"] is not None
+        assert final_state["policy_verdict"] is not None
+        assert final_state["provenance_ref"] is not None
+        assert final_state["provenance_ref"].chain_valid is True
 
 
 class TestSemanticaGoldenEvalsQ11ToQ43:

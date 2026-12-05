@@ -28,11 +28,31 @@ class TestStructuredOutputSchemas:
     """Tests verifying strict Pydantic structured output models for OpenAI."""
 
     def test_intent_classification_valid(self) -> None:
-        valid_intents = ["chitchat", "knowledge_query", "structured_data_query", "clarify"]
+        valid_intents = [
+            "chitchat",
+            "knowledge_query",
+            "structured_data_query",
+            "hybrid_query",
+            "clarify",
+        ]
         for intent in valid_intents:
             model = IntentClassification(intent=intent, reasoning="Test reason")  # type: ignore[arg-type]
             assert model.intent == intent
             assert model.reasoning == "Test reason"
+            assert model.rag_query is None
+            assert model.sql_query is None
+
+    def test_intent_classification_hybrid_sub_queries(self) -> None:
+        model = IntentClassification(
+            intent="hybrid_query",
+            reasoning="Combines internal supplier risk SOP with open purchase orders.",
+            rag_query="Which suppliers are flagged as high-risk in our internal supplier risk SOP?",
+            sql_query="Which open purchase orders are there, along with their suppliers?",
+        )
+        assert model.intent == "hybrid_query"
+        assert model.rag_query is not None
+        assert "supplier risk SOP" in model.rag_query
+        assert model.sql_query == "Which open purchase orders are there, along with their suppliers?"
 
     def test_intent_classification_invalid_intent_rejected(self) -> None:
         with pytest.raises(ValidationError):
@@ -393,3 +413,18 @@ class TestIntentRouterPromptAndTuning:
         )
         assert classification.intent == "structured_data_query"
         assert "sales" in classification.reasoning
+
+    def test_intent_router_prompt_hybrid_decomposition_and_q4_disambiguation(self) -> None:
+        """Verify prompt includes hybrid_query rewrite rules (Q3.2) and Q4.1/Q4.2 SQL disambiguation."""
+        prompt_text = get_prompt("intent_router")
+        assert "hybrid_query" in prompt_text
+        assert "rag_query" in prompt_text
+        assert "sql_query" in prompt_text
+        assert "Which open purchase orders are there, along with their suppliers?" in prompt_text
+        assert "Sales.Orders" in prompt_text
+        assert "Sales.Invoices" in prompt_text
+        assert "StockItemTransactions" in prompt_text
+        assert "Sales.Customers_Archive" in prompt_text
+        assert "LastEditedWhen" in prompt_text
+        assert "ValidFrom" in prompt_text
+        assert "ValidTo" in prompt_text
