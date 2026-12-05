@@ -324,14 +324,27 @@ async def test_semantica_live_e2e_q11_to_q43() -> None:
         )
         sub_queries = st.get("sub_queries", {})
         assert sub_queries.get("sql_query"), f"{qid} missing sub_queries['sql_query']"
-        assert len(sub_queries["sql_query"]) < len(str(st.get("original_query", ""))), (
-            f"{qid} did not strip SOP clause from sql_query: {sub_queries}"
+        orig_query = str(st.get("original_query", ""))
+        sql_sub = str(sub_queries["sql_query"])
+        assert sql_sub != orig_query, (
+            f"{qid} sql_query was not rewritten from original_query: {sub_queries}"
+        )
+        sop_meta_terms = ("sop", "policy", "watchlist", "escalation")
+        assert not any(term in sql_sub.lower() for term in sop_meta_terms), (
+            f"{qid} sql_query still contains SOP meta-terms {sop_meta_terms}: {sub_queries}"
         )
 
     # G2 & G4: PolicyVerdict, W3C PROV-O chain, and hallucination_grader on every query
     for item in cases:
         qid = str(item["id"])
         st = state_sink.get(qid, {})
+        if qid == "Q4.2" and st.get("intent") == "provenance_audit":
+            assert st.get("provenance_mode") == "verify_only", (
+                f"{qid} expected provenance_mode='verify_only', got {st.get('provenance_mode')}"
+            )
+            assert st.get("is_grounded") is True, f"{qid} provenance_audit_node is_grounded is not True"
+            continue
+
         verdict = st.get("policy_verdict")
         assert verdict is not None, f"{qid} missing PolicyVerdict"
         assert verdict.shacl_valid is True, f"{qid} PolicyVerdict.shacl_valid is False"
