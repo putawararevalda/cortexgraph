@@ -22,6 +22,7 @@ from src.graph.nodes import (
     intent_router,
     mcp_sql_node,
     memory_manager,
+    provenance_audit_node,
     query_analyzer,
     query_rewriter,
     rag_synthesizer,
@@ -40,7 +41,9 @@ def build_graph(
       intent_router -> (route_by_intent) ->
          - direct_responder -> memory_manager -> END
          - query_analyzer -> chroma_retriever -> document_grader
-         - mcp_sql_node -> memory_manager -> END
+         - mcp_sql_node -> hallucination_grader
+         - hybrid_query_node -> rag_synthesizer -> hallucination_grader
+         - provenance_audit_node -> memory_manager -> END
       document_grader -> (route_after_grading: circuit breaker MAX_RETRIES = 2) ->
          - rag_synthesizer
          - query_rewriter -> chroma_retriever
@@ -64,6 +67,10 @@ def build_graph(
     builder.add_node("memory_manager", overrides.get("memory_manager", memory_manager))
     builder.add_node("mcp_sql_node", overrides.get("mcp_sql_node", mcp_sql_node))
     builder.add_node("hybrid_query_node", overrides.get("hybrid_query_node", hybrid_query_node))
+    builder.add_node(
+        "provenance_audit_node",
+        overrides.get("provenance_audit_node", provenance_audit_node),
+    )
 
     # Flow wiring
     builder.add_edge(START, "intent_router")
@@ -77,8 +84,12 @@ def build_graph(
             "direct_responder": "direct_responder",
             "mcp_sql_node": "mcp_sql_node",
             "hybrid_query_node": "hybrid_query_node",
+            "provenance_audit_node": "provenance_audit_node",
         },
     )
+
+    # Provenance audit branch (bypasses Auto-Ontology MCP)
+    builder.add_edge("provenance_audit_node", "memory_manager")
 
     # Structured SQL branch routed through hallucination_grader (removes is_grounded blind spot)
     builder.add_edge("mcp_sql_node", "hallucination_grader")

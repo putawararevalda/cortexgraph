@@ -35,6 +35,14 @@ class TestRouteByIntent:
         state: AgentState = {"intent": "structured_data_query"}
         assert route_by_intent(state) == "mcp_sql_node"
 
+    def test_hybrid_query_routes_to_hybrid_query_node(self) -> None:
+        state: AgentState = {"intent": "hybrid_query"}
+        assert route_by_intent(state) == "hybrid_query_node"
+
+    def test_provenance_audit_routes_to_provenance_audit_node(self) -> None:
+        state: AgentState = {"intent": "provenance_audit"}
+        assert route_by_intent(state) == "provenance_audit_node"
+
     def test_chitchat_routes_to_direct_responder(self) -> None:
         state: AgentState = {"intent": "chitchat"}
         assert route_by_intent(state) == "direct_responder"
@@ -377,9 +385,11 @@ class TestMermaidDiagramExport:
         assert "hallucination_grader" in diagram
         assert "memory_manager" in diagram
         assert "mcp_sql_node" in diagram
+        assert "provenance_audit_node" in diagram
         # Verify cycles exist in diagram text
         assert "query_rewriter --> chroma_retriever" in diagram
         assert "rag_synthesizer --> hallucination_grader" in diagram
+        assert "provenance_audit_node --> memory_manager" in diagram
 
     def test_export_graph_diagram_to_file(self, tmp_path: Any) -> None:
         out_file = tmp_path / "diagram.mmd"

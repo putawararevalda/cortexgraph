@@ -22,6 +22,7 @@ from src.config import get_settings
 from src.graph.state import (
     AgentState,
     Citation,
+    PolicyVerdict,
     RetrievedChunk,
     SemanticaProvenanceRef,
     SqlArtifact,
@@ -66,6 +67,7 @@ __all__ = [
     "direct_responder",
     "mcp_sql_node",
     "hybrid_query_node",
+    "provenance_audit_node",
     "decompose_hybrid_query",
     "IntentClassification",
     "QueryAnalysis",
@@ -177,6 +179,7 @@ def intent_router(
     _, user_template = format_prompt("intent_router", summary=summary or "None", query=query)
 
     sub_queries: dict[str, str] = {}
+    provenance_mode: str = "none"
     try:
         structured_llm = model.with_structured_output(IntentClassification)
         classification: IntentClassification = structured_llm.invoke(
@@ -186,22 +189,40 @@ def intent_router(
             ]
         )
         classified_intent = classification.intent
+        provenance_mode = classification.provenance_mode
         if classified_intent == "hybrid_query":
             rag_q = (classification.rag_query or "").strip()
             sql_q = (classification.sql_query or "").strip()
             if rag_q and sql_q:
                 sub_queries = {"rag_query": rag_q, "sql_query": sql_q}
+        elif classified_intent == "structured_data_query":
+            sql_q = (classification.sql_query or "").strip()
+            if sql_q:
+                sub_queries = {"sql_query": sql_q}
     except Exception as exc:
         logger.warning("intent_router structured output failed, falling back to default: %s", exc)
         # Check if caller already specified explicit non-default intent
         state_intent = state.get("intent")
-        if state_intent in ("knowledge_query", "clarify", "structured_data_query", "hybrid_query"):
+        if state_intent in (
+            "knowledge_query",
+            "clarify",
+            "structured_data_query",
+            "hybrid_query",
+            "provenance_audit",
+        ):
             classified_intent = state_intent
         else:
             classified_intent = "chitchat" if _is_chitchat(query) else "knowledge_query"
 
+        state_prov_mode = state.get("provenance_mode")
+        if state_prov_mode in ("none", "attach_lineage", "verify_only"):
+            provenance_mode = state_prov_mode
+        elif classified_intent == "provenance_audit":
+            provenance_mode = "verify_only"
+
     return {
         "intent": classified_intent,
+        "provenance_mode": provenance_mode,
         "original_query": query,
         "rewrite_count": 0,
         "generation_count": 0,
@@ -982,7 +1003,9 @@ async def mcp_sql_node(
     import structlog
 
     mcp_logger = structlog.get_logger("cortexgraph.mcp")
-    query = state.get("original_query") or _extract_user_query(state)
+    sub_queries = state.get("sub_queries") or {}
+    rewritten_sql_query = (sub_queries.get("sql_query") or "").strip()
+    query = rewritten_sql_query or state.get("original_query") or _extract_user_query(state)
     active_client = client if client is not None else get_mcp_client()
 
     # Pre-flight check: is query covered by semantic layer?
@@ -1224,6 +1247,88 @@ async def hybrid_query_node(
         "provenance_ref": provenance_ref,
         "sub_queries": sub_queries,
         "is_grounded": bool(sql_result.get("is_grounded", False) or retrieved_docs),
+    }
+
+
+@log_node_execution("provenance_audit_node")
+def provenance_audit_node(
+    state: AgentState,
+    provenance_manager: ProvenanceManager | None = None,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    """Audit CortexGraph's SHA-256 provenance chain and W3C PROV-O export without calling MCP.
+
+    Verifies existing storage/state via ``ProvenanceManager.verify_chain()`` and
+    ``export_prov()``, formats a grounded summary including ``PolicyVerdict`` and
+    ``SemanticaProvenanceRef`` status when available, and honestly reports empty
+    or unverified chains.
+    """
+    pm = provenance_manager if provenance_manager is not None else ProvenanceManager()
+    verification = pm.verify_chain()
+    prov_export = pm.export_prov(fmt="turtle").strip()
+
+    existing_ref: SemanticaProvenanceRef | None = state.get("provenance_ref")
+    existing_verdict: PolicyVerdict | None = state.get("policy_verdict")
+
+    storage_valid = bool(verification.get("valid", False))
+    total_entries = int(verification.get("total_entries", 0))
+    broken_links = list(verification.get("broken_links", []))
+    chain_head = verification.get("chain_head") or (
+        existing_ref.sha256_chain_head if existing_ref is not None else None
+    )
+
+    ref_valid = True if existing_ref is None else bool(existing_ref.chain_valid)
+    chain_verified = storage_valid and not broken_links and ref_valid
+
+    lines: list[str] = ["### CortexGraph Provenance Audit"]
+    if not chain_verified:
+        lines.append(
+            f"- **Chain Integrity:** UNVERIFIED / FAILED "
+            f"(valid={storage_valid}, entries={total_entries}, broken_links={len(broken_links)})"
+        )
+        if broken_links:
+            lines.append(f"- **Broken Links:** {broken_links}")
+    elif total_entries == 0 and existing_ref is None:
+        lines.append(
+            "- **Chain Integrity:** Verified empty ledger "
+            "(valid=True, total_entries=0, chain_head=None). "
+            "No prior execution provenance entries are currently recorded in storage or state."
+        )
+    else:
+        lines.append(
+            f"- **Chain Integrity:** VERIFIED "
+            f"(valid=True, total_entries={total_entries}, chain_head={chain_head or 'N/A'})"
+        )
+
+    if existing_ref is not None:
+        lines.append(
+            f"- **SemanticaProvenanceRef:** id=`{existing_ref.provenance_id}`, "
+            f"format=`{existing_ref.prov_format}`, chain_valid=`{existing_ref.chain_valid}`, "
+            f"sha256_checksum=`{existing_ref.sha256_checksum}`, "
+            f"invalidations={len(existing_ref.invalidation_ids)}"
+        )
+    else:
+        lines.append("- **SemanticaProvenanceRef:** None attached in current conversation state.")
+
+    if existing_verdict is not None:
+        lines.append(
+            f"- **PolicyVerdict:** is_compliant=`{existing_verdict.is_compliant}`, "
+            f"shacl_valid=`{existing_verdict.shacl_valid}`, "
+            f"violated_rules={existing_verdict.violated_rules}, "
+            f"temporal_conflicts={existing_verdict.temporal_conflicts}"
+        )
+    else:
+        lines.append("- **PolicyVerdict:** None attached in current conversation state.")
+
+    if prov_export:
+        preview_lines = prov_export.splitlines()[:15]
+        snippet = "\n".join(preview_lines)
+        lines.append(f"\n**W3C PROV-O (Turtle) Export:**\n```turtle\n{snippet}\n```")
+
+    return {
+        "messages": [AIMessage(content="\n".join(lines))],
+        "provenance_mode": "verify_only",
+        "is_grounded": chain_verified,
     }
 
 

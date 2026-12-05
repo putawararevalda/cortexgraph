@@ -611,3 +611,194 @@ class TestSemanticaGoldenEvalsQ11ToQ43:
         assert scorecard.mean_faithfulness >= 0.90
         assert scorecard.mean_temporal_accuracy >= 0.95
         assert scorecard.all_targets_met is True
+
+
+class TestSem07RoutingAndPrecedence:
+    """Integration tests for SEM-07 provenance_audit route, sql_query rewriting, and precedence."""
+
+    @pytest.mark.asyncio
+    async def test_provenance_audit_route_bypasses_mcp_sql_node(self) -> None:
+        """provenance_audit must route to provenance_audit_node -> memory_manager and never call MCP."""
+        from src.graph.nodes import provenance_audit_node
+
+        pm = ProvenanceManager()
+        prior_ref = pm.record_execution_provenance(
+            query="Count orders",
+            response_text="10 orders",
+            trace_id="sem07-prior-1",
+        )
+        prior_verdict = PolicyVerdict(is_compliant=True, shacl_valid=True)
+
+        mcp = _MockMcpClient(
+            payload={
+                "answer": "Should not be called",
+                "sql": "SELECT 1;",
+                "rows": [],
+                "row_count": 0,
+            }
+        )
+
+        async def _sql_node(state: Any) -> Any:
+            return await mcp_sql_node(state, client=mcp)
+
+        def _audit_node(state: Any) -> Any:
+            return provenance_audit_node(state, provenance_manager=pm)
+
+        mock_llm = MagicMock()
+        mock_structured = MagicMock()
+        mock_llm.with_structured_output.return_value = mock_structured
+        mock_structured.invoke.return_value = IntentClassification(
+            intent="provenance_audit",
+            provenance_mode="verify_only",
+            reasoning="Pure CortexGraph SHA-256 chain verification.",
+        )
+
+        graph = build_graph(
+            node_overrides={
+                "intent_router": lambda s: intent_router(s, llm=mock_llm),
+                "mcp_sql_node": _sql_node,
+                "provenance_audit_node": _audit_node,
+            }
+        )
+
+        initial = create_initial_state(
+            original_query="Verify cryptographic SHA-256 provenance integrity for the audit ledger.",
+            messages=[
+                HumanMessage(
+                    content="Verify cryptographic SHA-256 provenance integrity for the audit ledger.",
+                    id="msg-sem07-audit",
+                )
+            ],
+            provenance_ref=prior_ref,
+            policy_verdict=prior_verdict,
+        )
+
+        result = await graph.ainvoke(initial)
+
+        assert mcp.recorded_queries == []
+        assert result["intent"] == "provenance_audit"
+        assert result["provenance_mode"] == "verify_only"
+        assert result["is_grounded"] is True
+        assert "VERIFIED" in result["messages"][-1].content
+        assert prior_ref.provenance_id in result["messages"][-1].content
+
+    @pytest.mark.asyncio
+    async def test_structured_data_query_uses_rewritten_sql_query_in_mcp_sql_node(self) -> None:
+        """structured_data_query passes rewritten sub_queries['sql_query'] to Auto-Ontology MCP."""
+        raw_query = "Trace the W3C PROV-O order-to-cash lineage from Sales.Orders to Sales.Invoices."
+        rewritten_sql = "List Sales.Orders joined with Sales.Invoices showing OrderID, InvoiceID, and InvoiceDate."
+
+        mcp = _MockMcpClient(
+            payload={
+                "answer": "Returned 2 order-to-invoice rows.",
+                "sql": "SELECT OrderID, InvoiceID, InvoiceDate FROM sales.Invoices LIMIT 2;",
+                "rows": [{"OrderID": 100, "InvoiceID": 200, "InvoiceDate": "2026-10-01"}],
+                "row_count": 1,
+                "latency_ms": 8.0,
+            }
+        )
+
+        mock_llm = MagicMock()
+        mock_structured = MagicMock()
+        mock_llm.with_structured_output.return_value = mock_structured
+        mock_structured.invoke.return_value = IntentClassification(
+            intent="structured_data_query",
+            provenance_mode="attach_lineage",
+            reasoning="Relational order-to-cash query with lineage attachment.",
+            sql_query=rewritten_sql,
+        )
+
+        async def _sql_node(state: Any) -> Any:
+            return await mcp_sql_node(state, client=mcp)
+
+        graph = build_graph(
+            node_overrides={
+                "intent_router": lambda s: intent_router(s, llm=mock_llm),
+                "mcp_sql_node": _sql_node,
+            }
+        )
+
+        initial = create_initial_state(
+            original_query=raw_query,
+            messages=[HumanMessage(content=raw_query, id="msg-sem07-sql")],
+        )
+        result = await graph.ainvoke(initial)
+
+        assert mcp.recorded_queries == [rewritten_sql]
+        assert result["intent"] == "structured_data_query"
+        assert result["provenance_mode"] == "attach_lineage"
+        assert result["sub_queries"] == {"sql_query": rewritten_sql}
+        assert result["sql_artifact"] is not None
+        assert result["sql_artifact"].query == rewritten_sql
+        assert result["provenance_ref"] is not None
+
+    @pytest.mark.parametrize(
+        ("query", "expected_intent", "expected_prov_mode", "rag_q", "sql_q", "expected_sub_queries"),
+        [
+            (
+                "Verify the SHA-256 provenance chain and export W3C PROV-O.",
+                "provenance_audit",
+                "verify_only",
+                None,
+                None,
+                {},
+            ),
+            (
+                "List orders and invoices with W3C PROV-O lineage.",
+                "structured_data_query",
+                "attach_lineage",
+                None,
+                "List orders and invoices with OrderID and InvoiceID.",
+                {"sql_query": "List orders and invoices with OrderID and InvoiceID."},
+            ),
+            (
+                "Which cold-room sensors exceeded 5.0C per our cold-chain SOP, with PROV-O lineage?",
+                "hybrid_query",
+                "attach_lineage",
+                "What is the cold-chain SOP temperature threshold and escalation procedure?",
+                "List cold-room sensors with temperature above 5.0C.",
+                {
+                    "rag_query": "What is the cold-chain SOP temperature threshold and escalation procedure?",
+                    "sql_query": "List cold-room sensors with temperature above 5.0C.",
+                },
+            ),
+            (
+                "What does ADR-003 say about ChromaDB chunking?",
+                "knowledge_query",
+                "none",
+                None,
+                None,
+                {},
+            ),
+        ],
+    )
+    def test_precedence_across_provenance_db_sop_and_knowledge(
+        self,
+        query: str,
+        expected_intent: str,
+        expected_prov_mode: str,
+        rag_q: str | None,
+        sql_q: str | None,
+        expected_sub_queries: dict[str, str],
+    ) -> None:
+        """Verify intent_router preserves 5-level precedence, provenance_mode, and sub_queries."""
+        mock_llm = MagicMock()
+        mock_structured = MagicMock()
+        mock_llm.with_structured_output.return_value = mock_structured
+        mock_structured.invoke.return_value = IntentClassification(
+            intent=expected_intent,  # type: ignore[arg-type]
+            provenance_mode=expected_prov_mode,  # type: ignore[arg-type]
+            reasoning=f"Precedence test for {expected_intent}.",
+            rag_query=rag_q,
+            sql_query=sql_q,
+        )
+
+        state = create_initial_state(
+            original_query=query,
+            sub_queries={"stale": "value"},
+        )
+        result = intent_router(state, llm=mock_llm)
+
+        assert result["intent"] == expected_intent
+        assert result["provenance_mode"] == expected_prov_mode
+        assert result["sub_queries"] == expected_sub_queries

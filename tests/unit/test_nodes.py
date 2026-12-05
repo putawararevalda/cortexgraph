@@ -149,6 +149,50 @@ class TestIntentRouterNode:
             assert result["intent"] == "structured_data_query"
             assert result["sub_queries"] == {}
 
+    def test_structured_data_query_stores_rewritten_sql_query_and_provenance_mode(self) -> None:
+        """structured_data_query stores rewritten sql_query and provenance_mode in state."""
+        mock_llm = MagicMock()
+        mock_structured = MagicMock()
+        mock_llm.with_structured_output.return_value = mock_structured
+        mock_structured.invoke.return_value = IntentClassification(
+            intent="structured_data_query",
+            provenance_mode="attach_lineage",
+            reasoning="Relational order-to-cash query with W3C PROV-O lineage request.",
+            sql_query="List orders, invoices, and stock item transactions with their IDs and dates.",
+        )
+
+        state = create_initial_state(
+            original_query="Trace the W3C PROV-O order-to-cash lineage from Sales.Orders to Sales.Invoices.",
+        )
+        result = intent_router(state, llm=mock_llm)
+
+        assert result["intent"] == "structured_data_query"
+        assert result["provenance_mode"] == "attach_lineage"
+        assert result["sub_queries"] == {
+            "sql_query": "List orders, invoices, and stock item transactions with their IDs and dates."
+        }
+
+    def test_provenance_audit_intent_sets_verify_only_and_clears_sub_queries(self) -> None:
+        """provenance_audit sets provenance_mode='verify_only' and resets stale sub_queries."""
+        mock_llm = MagicMock()
+        mock_structured = MagicMock()
+        mock_llm.with_structured_output.return_value = mock_structured
+        mock_structured.invoke.return_value = IntentClassification(
+            intent="provenance_audit",
+            provenance_mode="verify_only",
+            reasoning="Pure CortexGraph SHA-256 chain and PROV-O audit.",
+        )
+
+        state = create_initial_state(
+            original_query="Verify the SHA-256 provenance chain and export W3C PROV-O.",
+            sub_queries={"sql_query": "stale"},
+        )
+        result = intent_router(state, llm=mock_llm)
+
+        assert result["intent"] == "provenance_audit"
+        assert result["provenance_mode"] == "verify_only"
+        assert result["sub_queries"] == {}
+
     def test_decompose_hybrid_query_prefers_predecomposed_and_falls_back(self) -> None:
         """Prefer pre-decomposed sub_queries from intent_router; fall back to regex for Q1.3/Q3.1."""
         q32 = "Which open purchase orders are with high-risk suppliers flagged in our internal supplier risk SOP?"
@@ -698,3 +742,105 @@ class TestMcpSqlNode:
         assert result["provenance_ref"].prov_entity.startswith("urn:cortexgraph:response:")
         assert result["provenance_ref"].chain_valid is True
         assert result["is_grounded"] is True
+
+    @pytest.mark.asyncio
+    async def test_mcp_sql_node_prefers_sub_queries_sql_query(self) -> None:
+        """mcp_sql_node sends rewritten sub_queries['sql_query'] to Auto-Ontology MCP when present."""
+        mock_client = AsyncMock()
+        mock_client.check_answerable.return_value = True
+        mock_client.ask_question.return_value = {
+            "answer": "Listed 3 orders.",
+            "sql": "SELECT OrderID, InvoiceID FROM sales.Invoices LIMIT 3;",
+            "rows": [{"OrderID": 1, "InvoiceID": 10}],
+            "row_count": 1,
+            "latency_ms": 11.0,
+        }
+
+        rewritten = "List orders and invoices with OrderID and InvoiceID."
+        state = create_initial_state(
+            intent="structured_data_query",
+            provenance_mode="attach_lineage",
+            original_query="Trace W3C PROV-O lineage for orders and invoices.",
+            sub_queries={"sql_query": rewritten},
+        )
+
+        result = await mcp_sql_node(state, client=mock_client)
+
+        mock_client.check_answerable.assert_awaited_once_with(rewritten)
+        mock_client.ask_question.assert_awaited_once_with(rewritten)
+        assert result["sql_artifact"] is not None
+        assert result["sql_artifact"].query == rewritten
+        assert result["is_grounded"] is True
+
+
+class TestProvenanceAuditNode:
+    """Unit tests for provenance_audit_node without calling Auto-Ontology MCP."""
+
+    def test_provenance_audit_node_empty_ledger_reports_honestly(self) -> None:
+        from src.graph.nodes import provenance_audit_node
+
+        state = create_initial_state(
+            intent="provenance_audit",
+            provenance_mode="verify_only",
+            original_query="Verify SHA-256 provenance chain.",
+        )
+        result = provenance_audit_node(state)
+
+        assert result["provenance_mode"] == "verify_only"
+        assert result["is_grounded"] is True
+        content = result["messages"][0].content
+        assert "Verified empty ledger" in content
+        assert "total_entries=0" in content
+
+    def test_provenance_audit_node_populated_ledger_and_state(self) -> None:
+        from src.graph.nodes import provenance_audit_node
+        from src.graph.state import PolicyVerdict
+        from src.semantica_layer.provenance import ProvenanceManager
+
+        pm = ProvenanceManager()
+        ref = pm.record_execution_provenance(
+            query="Test query",
+            response_text="Test response",
+            trace_id="audit-unit-1",
+        )
+        verdict = PolicyVerdict(is_compliant=True, shacl_valid=True)
+        state = create_initial_state(
+            intent="provenance_audit",
+            provenance_mode="verify_only",
+            original_query="Verify SHA-256 provenance chain.",
+            provenance_ref=ref,
+            policy_verdict=verdict,
+        )
+        result = provenance_audit_node(state, provenance_manager=pm)
+
+        assert result["provenance_mode"] == "verify_only"
+        assert result["is_grounded"] is True
+        content = result["messages"][0].content
+        assert "VERIFIED" in content
+        assert ref.provenance_id in content
+        assert "is_compliant=`True`" in content
+        assert "W3C PROV-O (Turtle) Export" in content
+
+    def test_provenance_audit_node_unverified_chain_sets_is_grounded_false(self) -> None:
+        from src.graph.nodes import provenance_audit_node
+
+        mock_pm = MagicMock()
+        mock_pm.verify_chain.return_value = {
+            "valid": False,
+            "total_entries": 2,
+            "broken_links": [{"index": 1, "reason": "checksum_mismatch"}],
+            "chain_head": "deadbeef",
+        }
+        mock_pm.export_prov.return_value = ""
+
+        state = create_initial_state(
+            intent="provenance_audit",
+            provenance_mode="verify_only",
+            original_query="Verify SHA-256 provenance chain.",
+        )
+        result = provenance_audit_node(state, provenance_manager=mock_pm)
+
+        assert result["is_grounded"] is False
+        content = result["messages"][0].content
+        assert "UNVERIFIED / FAILED" in content
+        assert "broken_links=1" in content

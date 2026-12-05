@@ -13,6 +13,7 @@ def route_by_intent(state: AgentState | dict[str, Any]) -> str:
     - "knowledge_query" -> transitions to "query_analyzer"
     - "structured_data_query" -> transitions to "mcp_sql_node"
     - "hybrid_query" -> transitions to "hybrid_query_node"
+    - "provenance_audit" -> transitions to "provenance_audit_node"
     - "chitchat" or "clarify" -> transitions to "direct_responder"
     """
     intent = state.get("intent", "chitchat")
@@ -22,6 +23,8 @@ def route_by_intent(state: AgentState | dict[str, Any]) -> str:
         return "mcp_sql_node"
     if intent == "hybrid_query":
         return "hybrid_query_node"
+    if intent == "provenance_audit":
+        return "provenance_audit_node"
     return "direct_responder"
 
 
