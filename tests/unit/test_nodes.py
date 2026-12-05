@@ -11,6 +11,7 @@ from src.graph.nodes import (
     IntentClassification,
     QueryAnalysis,
     QueryRewrite,
+    _format_sql_preview_markdown,
     decompose_hybrid_query,
     direct_responder,
     document_grader,
@@ -599,3 +600,101 @@ class TestMcpSqlNode:
         assert result["sql_artifact"] is not None
         assert result["sql_artifact"].row_count == 1
         assert len(result["citations"]) == 1
+
+    def test_format_sql_preview_zero_rows(self) -> None:
+        """0 rows returned renders the explicit empty-result message."""
+        output = _format_sql_preview_markdown([], row_count=0)
+        assert output == "**Query Results (0 rows):** No matching records found."
+
+    def test_format_sql_preview_small_dict_result_set(self) -> None:
+        """Small list[dict] result set (e.g., Q3.3's 2 rows) renders as Markdown table."""
+        rows = [
+            {"ColdRoomSensorNumber": 3, "Temperature": 6.8},
+            {"ColdRoomSensorNumber": 4, "Temperature": 7.1},
+        ]
+        output = _format_sql_preview_markdown(rows, row_count=2)
+        assert "**Query Results (2 rows):**" in output
+        assert "| ColdRoomSensorNumber | Temperature |" in output
+        assert "| --- | --- |" in output
+        assert "| 3 | 6.8 |" in output
+        assert "| 4 | 7.1 |" in output
+
+    def test_format_sql_preview_large_result_set_capped_at_max_rows(self) -> None:
+        """Large result set (row_count > 10) caps at 10 rows and notes total count."""
+        rows = [{"id": i, "name": f"Item {i}"} for i in range(1, 16)]
+        output = _format_sql_preview_markdown(rows, row_count=42, max_rows=10)
+        assert "**Query Results (showing 10 of 42 rows):**" in output
+        assert "| 10 | Item 10 |" in output
+        assert "| 11 | Item 11 |" not in output
+
+    def test_format_sql_preview_escaping_null_and_truncation(self) -> None:
+        """Pipes, newlines, None (NULL), and >120-char cells are safely formatted."""
+        long_text = "x" * 150
+        rows = [
+            {
+                "col_pipe": "a | b",
+                "col_nl": "line1\nline2\r\nline3",
+                "col_null": None,
+                "col_long": long_text,
+            }
+        ]
+        output = _format_sql_preview_markdown(rows, row_count=1)
+        assert "| a \\| b |" in output
+        assert "| line1 line2 line3 |" in output
+        assert "| NULL |" in output
+        expected_truncated = ("x" * 117) + "..."
+        assert f"| {expected_truncated} |" in output
+        assert long_text not in output
+
+    def test_format_sql_preview_sequence_and_scalar_rows(self) -> None:
+        """Handles list[list|tuple] and scalar fallback rows cleanly."""
+        seq_output = _format_sql_preview_markdown([(1, "alpha"), (2, "beta")], row_count=2)
+        assert "| col_1 | col_2 |" in seq_output
+        assert "| 1 | alpha |" in seq_output
+        assert "| 2 | beta |" in seq_output
+
+        scalar_output = _format_sql_preview_markdown(["ok", 42], row_count=2)
+        assert "| value |" in scalar_output
+        assert "| ok |" in scalar_output
+        assert "| 42 |" in scalar_output
+
+    @pytest.mark.asyncio
+    async def test_mcp_sql_node_renders_preview_and_preserves_artifacts(self) -> None:
+        """mcp_sql_node embeds Markdown preview while preserving citation, SqlArtifact, PolicyVerdict, and provenance_ref."""
+        mock_client = AsyncMock()
+        mock_client.check_answerable.return_value = True
+        mock_client.ask_question.return_value = {
+            "answer": "Two cold room sensors exceeded 5C.",
+            "sql": 'SELECT "ColdRoomSensorNumber", "Temperature" FROM "WAREHOUSE"."COLDROOMTEMPERATURES" WHERE "Temperature" > 5.0',
+            "rows": [
+                {"ColdRoomSensorNumber": 3, "Temperature": 6.8},
+                {"ColdRoomSensorNumber": 4, "Temperature": 7.1},
+            ],
+            "row_count": 2,
+            "latency_ms": 32.5,
+        }
+
+        state = create_initial_state(
+            intent="structured_data_query",
+            original_query="Which cold room sensors exceeded 5C?",
+        )
+
+        result = await mcp_sql_node(state, client=mock_client)
+
+        assert len(result["messages"]) == 1
+        content = result["messages"][0].content
+        assert content.startswith("Two cold room sensors exceeded 5C.")
+        assert "**Query Results (2 rows):**" in content
+        assert "| ColdRoomSensorNumber | Temperature |" in content
+        assert "| 3 | 6.8 |" in content
+        assert content.rstrip().endswith("[Source: db://wideworldimporters#COLDROOMTEMPERATURES]")
+
+        assert result["sql_artifact"] is not None
+        assert result["sql_artifact"].row_count == 2
+        assert len(result["sql_artifact"].data_preview) == 2
+        assert result["policy_verdict"] is not None
+        assert result["provenance_ref"] is not None
+        assert result["provenance_ref"].provenance_id
+        assert result["provenance_ref"].prov_entity.startswith("urn:cortexgraph:response:")
+        assert result["provenance_ref"].chain_valid is True
+        assert result["is_grounded"] is True

@@ -838,6 +838,87 @@ def direct_responder(
 # ============================================================================
 
 
+def _format_sql_cell(value: Any, max_len: int = 120) -> str:
+    """Format a single SQL result cell for safe Markdown table rendering."""
+    if value is None:
+        return "NULL"
+    text = str(value).replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    text = text.replace("|", "\\|")
+    if len(text) > max_len:
+        return f"{text[: max_len - 3]}..."
+    return text
+
+
+def _format_sql_preview_markdown(
+    rows: list[Any],
+    row_count: int,
+    max_rows: int = 10,
+) -> str:
+    """Format SQL result rows into a bounded Markdown table preview."""
+    if not rows:
+        if row_count > 0:
+            return f"**Query Results ({row_count} rows):** No preview rows available."
+        return "**Query Results (0 rows):** No matching records found."
+
+    preview = rows[:max_rows]
+    total_rows = max(row_count, len(rows))
+    if total_rows > len(preview):
+        header = f"**Query Results (showing {len(preview)} of {total_rows} rows):**"
+    else:
+        noun = "row" if total_rows == 1 else "rows"
+        header = f"**Query Results ({total_rows} {noun}):**"
+
+    first = preview[0]
+    if isinstance(first, dict):
+        columns: list[str] = []
+        seen: set[str] = set()
+        for row in preview:
+            if isinstance(row, dict):
+                for key in row:
+                    key_str = str(key)
+                    if key_str not in seen:
+                        seen.add(key_str)
+                        columns.append(key_str)
+        if not columns:
+            return f"{header}\n\n_No columns available._"
+        header_row = "| " + " | ".join(_format_sql_cell(col) for col in columns) + " |"
+        sep_row = "| " + " | ".join("---" for _ in columns) + " |"
+        data_rows: list[str] = []
+        for row in preview:
+            if isinstance(row, dict):
+                cells = [_format_sql_cell(row.get(col)) for col in columns]
+            elif isinstance(row, (list, tuple)):
+                cells = [
+                    _format_sql_cell(row[i] if i < len(row) else None)
+                    for i in range(len(columns))
+                ]
+            else:
+                cells = [_format_sql_cell(row)] + ["NULL"] * (len(columns) - 1)
+            data_rows.append("| " + " | ".join(cells) + " |")
+    elif isinstance(first, (list, tuple)):
+        num_cols = max((len(r) if isinstance(r, (list, tuple)) else 1) for r in preview)
+        columns = [f"col_{i + 1}" for i in range(num_cols)]
+        header_row = "| " + " | ".join(columns) + " |"
+        sep_row = "| " + " | ".join("---" for _ in columns) + " |"
+        data_rows = []
+        for row in preview:
+            if isinstance(row, (list, tuple)):
+                cells = [
+                    _format_sql_cell(row[i] if i < len(row) else None)
+                    for i in range(num_cols)
+                ]
+            else:
+                cells = [_format_sql_cell(row)] + ["NULL"] * (num_cols - 1)
+            data_rows.append("| " + " | ".join(cells) + " |")
+    else:
+        header_row = "| value |"
+        sep_row = "| --- |"
+        data_rows = [f"| {_format_sql_cell(row)} |" for row in preview]
+
+    table = "\n".join([header_row, sep_row, *data_rows])
+    return f"{header}\n\n{table}"
+
+
 def _extract_table_name_from_sql(sql: str) -> str:
     """Extract relational database table name from executed SQL query string."""
     if not sql:
@@ -982,7 +1063,10 @@ async def mcp_sql_node(
             sql_query=sql,
             db_name="wideworldimporters",
         )
-        response_content = f"{answer}\n\n{formatted_citation}"
+        results_block = _format_sql_preview_markdown(rows, row_count)
+        response_content = "\n\n".join(
+            p for p in (answer.strip(), results_block, str(formatted_citation)) if p
+        )
     else:
         response_content = answer
 
