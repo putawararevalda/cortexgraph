@@ -19,7 +19,13 @@ from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
 from src.config import get_settings
-from src.graph.state import AgentState, Citation, RetrievedChunk, SqlArtifact
+from src.graph.state import (
+    AgentState,
+    Citation,
+    RetrievedChunk,
+    SemanticaProvenanceRef,
+    SqlArtifact,
+)
 from src.logging_setup import log_node_execution
 from src.rag.mcp_client import get_mcp_client
 from src.rag.prompts import (
@@ -36,6 +42,13 @@ from src.rag.prompts import (
     parse_inline_citations,
 )
 from src.rag.vectorstore import _STOPWORDS
+from src.semantica_layer import (
+    DEFAULT_WWI_CATALOG,
+    ProvenanceManager,
+    SemanticaRuleEvaluator,
+    hydrate_from_catalog,
+    link_retrieved_chunks,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +65,8 @@ __all__ = [
     "hallucination_grader",
     "direct_responder",
     "mcp_sql_node",
+    "hybrid_query_node",
+    "decompose_hybrid_query",
     "IntentClassification",
     "QueryAnalysis",
     "DocumentGrade",
@@ -174,7 +189,7 @@ def intent_router(
         logger.warning("intent_router structured output failed, falling back to default: %s", exc)
         # Check if caller already specified explicit non-default intent
         state_intent = state.get("intent")
-        if state_intent in ("knowledge_query", "clarify", "structured_data_query"):
+        if state_intent in ("knowledge_query", "clarify", "structured_data_query", "hybrid_query"):
             classified_intent = state_intent
         else:
             classified_intent = "chitchat" if _is_chitchat(query) else "knowledge_query"
@@ -546,6 +561,26 @@ def rag_synthesizer(
             f"Source: {chunk.source_path}{heading_display}\n"
             f"Content:\n{chunk.content}"
         )
+
+    sql_artifact = state.get("sql_artifact")
+    policy_verdict = state.get("policy_verdict")
+    if sql_artifact is not None and sql_artifact.generated_sql:
+        context_blocks.append(
+            "--- SQL Execution Artifact ---\n"
+            f"Source: db://wideworldimporters\n"
+            f"SQL: {sql_artifact.generated_sql}\n"
+            f"Row Count: {sql_artifact.row_count}\n"
+            f"Preview: {sql_artifact.data_preview[:5]}"
+        )
+    if policy_verdict is not None:
+        context_blocks.append(
+            "--- Semantica PolicyVerdict ---\n"
+            f"Compliant: {policy_verdict.is_compliant} | SHACL Valid: {policy_verdict.shacl_valid}\n"
+            f"Violated Rules: {policy_verdict.violated_rules}\n"
+            f"Temporal Conflicts: {policy_verdict.temporal_conflicts}\n"
+            f"Inferred Facts: {policy_verdict.inferred_facts}"
+        )
+
     context_str = "\n\n".join(context_blocks)
 
     sys_template = get_prompt("rag_synthesizer")
@@ -570,12 +605,25 @@ def rag_synthesizer(
         for doc in retrieved_docs[:3]:
             heading_info = f"#{doc.heading_path}" if doc.heading_path else ""
             parts.append(f"{doc.content} [Source: {doc.source_path}{heading_info}]")
+        if sql_artifact is not None and sql_artifact.generated_sql:
+            table_name = _extract_table_name_from_sql(sql_artifact.generated_sql)
+            parts.append(
+                f"SQL returned {sql_artifact.row_count} row(s): {sql_artifact.data_preview[:3]} "
+                f"[Source: db://wideworldimporters#{table_name}]"
+            )
+        if policy_verdict is not None:
+            parts.append(
+                f"PolicyVerdict(is_compliant={policy_verdict.is_compliant}, "
+                f"violated_rules={policy_verdict.violated_rules}, "
+                f"temporal_conflicts={policy_verdict.temporal_conflicts})"
+            )
         response_text = (
             f"Based on your notes, here is the verified information regarding '{query}':\n\n"
             + "\n\n".join(parts)
         )
 
     # Parse inline citations and bind them to state[citations]
+    existing_citations = list(state.get("citations", []))
     citations: list[Citation] = parse_inline_citations(response_text, retrieved_docs=retrieved_docs)
 
     # Fallback to ensure citations are always populated if docs were provided but citation tags missing
@@ -590,10 +638,29 @@ def rag_synthesizer(
                 )
             )
 
+    # Preserve SQL citations on hybrid_query path
+    seen_keys = {(c.source_path, c.heading_path, c.chunk_id) for c in citations}
+    for existing in existing_citations:
+        key = (existing.source_path, existing.heading_path, existing.chunk_id)
+        if key not in seen_keys:
+            citations.append(existing)
+            seen_keys.add(key)
+
+    provenance_ref: SemanticaProvenanceRef | None = state.get("provenance_ref")
+    if sql_artifact is not None or policy_verdict is not None or state.get("intent") == "hybrid_query":
+        provenance_ref = ProvenanceManager().record_execution_provenance(
+            query=query,
+            response_text=response_text,
+            retrieved_docs=retrieved_docs,
+            sql_artifact=sql_artifact,
+            policy_verdict=policy_verdict,
+        )
+
     return {
         "messages": [AIMessage(content=response_text)],
         "citations": citations,
         "generation_count": generation_count,
+        "provenance_ref": provenance_ref,
     }
 
 
@@ -632,8 +699,32 @@ def hallucination_grader(
             response_text = msg.content if isinstance(msg.content, str) else str(msg.content)
             break
 
-    # If no retrieved docs and response is an explicit abstention, it is grounded
+    sql_artifact = state.get("sql_artifact")
+    policy_verdict = state.get("policy_verdict")
+
+    # Deterministic grounding verification for SQL-only responses (removes is_grounded=True blind spot)
     if not retrieved_docs:
+        if sql_artifact is not None and sql_artifact.generated_sql:
+            shacl_ok = policy_verdict.shacl_valid if policy_verdict is not None else True
+            is_sql_grounded = bool(sql_artifact.generated_sql.strip()) and shacl_ok
+            return {
+                "is_grounded": is_sql_grounded,
+                "hallucination_grade": "grounded" if is_sql_grounded else "ungrounded",
+                "hallucination_critique": (
+                    None
+                    if is_sql_grounded
+                    else "SQL artifact failed deterministic SHACL/grounding verification."
+                ),
+            }
+        if state.get("intent") == "structured_data_query":
+            return {
+                "is_grounded": False,
+                "hallucination_grade": "ungrounded",
+                "hallucination_critique": (
+                    "No SQL artifact or retrieved documents available to ground the response."
+                ),
+            }
+        # If no retrieved docs on knowledge_query and response is an explicit abstention, it is grounded
         return {
             "is_grounded": True,
             "hallucination_grade": "grounded",
@@ -823,6 +914,9 @@ async def mcp_sql_node(
             "messages": [AIMessage(content=fallback_msg)],
             "sql_artifact": None,
             "citations": [],
+            "policy_verdict": None,
+            "provenance_ref": None,
+            "is_grounded": False,
         }
 
     # Execute text-to-SQL agent via ask_question
@@ -835,6 +929,9 @@ async def mcp_sql_node(
             "messages": [AIMessage(content=error_msg)],
             "sql_artifact": None,
             "citations": [],
+            "policy_verdict": None,
+            "provenance_ref": None,
+            "is_grounded": False,
         }
 
     if result.get("error"):
@@ -844,6 +941,9 @@ async def mcp_sql_node(
             "messages": [AIMessage(content=answer_text)],
             "sql_artifact": None,
             "citations": [],
+            "policy_verdict": None,
+            "provenance_ref": None,
+            "is_grounded": False,
         }
 
     answer = str(result.get("answer") or "")
@@ -887,10 +987,138 @@ async def mcp_sql_node(
         execution_time_ms=round(latency_ms, 2),
     )
 
+    # Deterministic Semantica rules + W3C PROV-O lineage
+    context_graph = hydrate_from_catalog(DEFAULT_WWI_CATALOG)
+    policy_verdict = SemanticaRuleEvaluator().evaluate(context_graph, sql_artifact)
+    is_sql_grounded = bool(sql.strip()) and policy_verdict.shacl_valid
+    provenance_ref = ProvenanceManager().record_execution_provenance(
+        query=query,
+        response_text=response_content,
+        retrieved_docs=list(state.get("retrieved_docs", [])),
+        sql_artifact=sql_artifact,
+        policy_verdict=policy_verdict,
+    )
+
     return {
         "messages": [AIMessage(content=response_content)],
         "sql_artifact": sql_artifact,
         "citations": citations,
+        "policy_verdict": policy_verdict,
+        "provenance_ref": provenance_ref,
+        "is_grounded": is_sql_grounded,
+    }
+
+
+_SOP_CLAUSE_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"\b(?:per|according to|based on|under)\s+(?:our|the|internal)\s+[^.?!,;]*?"
+        r"\b(?:sop|policy|policies|guidelines?|watchlist|escalation\s+rules?)\b[^.?!,;]*[,;.]?",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:and\s+)?(?:how\s+should\s+we\s+escalate|what\s+is\s+the\s+escalation|"
+        r"flag\s+any\s+high-risk\s+suppliers?[^.?!]*)\b[^.?!]*\??",
+        re.IGNORECASE,
+    ),
+)
+
+
+def decompose_hybrid_query(query: str) -> dict[str, str]:
+    """Decompose a hybrid SOP+SQL query into vault RAG and clean SQL sub-queries.
+
+    Strips internal SOP/policy/escalation clauses before forwarding the relational
+    sub-question to NVIDIA Auto-Ontology MCP `ask_question`.
+    """
+    sql_query = query
+    for pattern in _SOP_CLAUSE_PATTERNS:
+        sql_query = pattern.sub(" ", sql_query)
+
+    sql_query = re.sub(r"\s+", " ", sql_query).strip(" ,;.")
+    sql_query = re.sub(r"\s+(?:and|with|under)\s*$", "", sql_query, flags=re.IGNORECASE).strip(" ,;.")
+    if len(sql_query) < 10:
+        sql_query = query
+    elif query.rstrip().endswith("?") and not sql_query.endswith("?"):
+        sql_query = f"{sql_query}?"
+
+    return {
+        "rag_query": query,
+        "sql_query": sql_query,
+    }
+
+
+@log_node_execution("hybrid_query_node")
+async def hybrid_query_node(
+    state: AgentState,
+    client: Any | None = None,
+    retriever_fn: Any | None = None,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    """Dual-path node combining ChromaDB SOP retrieval, ContextGraph linking, and MCP SQL.
+
+    1. Decomposes the query to strip SOP clauses before calling Auto-Ontology MCP.
+    2. Retrieves matching SOP/policy chunks from ChromaDB (`data/wwi_sops/`).
+    3. Hydrates `ContextGraph`, links retrieved SOP chunks, and runs `mcp_sql_node`.
+    4. Evaluates deterministic `SemanticaRuleEvaluator` (`PolicyVerdict`) and records
+       W3C PROV-O lineage (`SemanticaProvenanceRef`).
+    """
+    query = state.get("original_query") or _extract_user_query(state)
+    sub_queries = decompose_hybrid_query(query)
+
+    # Path 1: ChromaDB SOP / Policy Retrieval
+    if retriever_fn is not None:
+        rag_result = retriever_fn(
+            {
+                **state,
+                "original_query": sub_queries["rag_query"],
+                "rewritten_query": sub_queries["rag_query"],
+            }
+        )
+        if inspect.isawaitable(rag_result):
+            rag_result = await rag_result
+    else:
+        rag_result = chroma_retriever(
+            {
+                **state,
+                "original_query": sub_queries["rag_query"],
+                "rewritten_query": sub_queries["rag_query"],
+            }
+        )
+
+    retrieved_docs: list[RetrievedChunk] = list(rag_result.get("retrieved_docs", []))
+
+    # Path 2: Auto-Ontology MCP SQL on decomposed relational sub-query
+    sql_state: AgentState = {
+        "original_query": sub_queries["sql_query"],
+        "messages": list(state.get("messages", [])),
+        "retrieved_docs": retrieved_docs,
+    }
+    sql_result = await mcp_sql_node(sql_state, client=client)
+    sql_artifact: SqlArtifact | None = sql_result.get("sql_artifact")
+    sql_citations: list[Citation] = list(sql_result.get("citations", []))
+
+    # Path 3: ContextGraph + Hybrid Entity Linking + Deterministic Rule Evaluation
+    context_graph = hydrate_from_catalog(DEFAULT_WWI_CATALOG)
+    if retrieved_docs:
+        link_retrieved_chunks(context_graph, retrieved_docs)
+
+    policy_verdict = SemanticaRuleEvaluator().evaluate(context_graph, sql_artifact)
+    provenance_ref = ProvenanceManager().record_execution_provenance(
+        query=query,
+        response_text=str(sql_result.get("messages", [AIMessage(content="")])[-1].content),
+        retrieved_docs=retrieved_docs,
+        sql_artifact=sql_artifact,
+        policy_verdict=policy_verdict,
+    )
+
+    return {
+        "retrieved_docs": retrieved_docs,
+        "relevance_status": "relevant" if retrieved_docs else "insufficient",
+        "sql_artifact": sql_artifact,
+        "citations": sql_citations,
+        "policy_verdict": policy_verdict,
+        "provenance_ref": provenance_ref,
+        "sub_queries": sub_queries,
+        "is_grounded": bool(sql_result.get("is_grounded", False) or retrieved_docs),
     }
 
 

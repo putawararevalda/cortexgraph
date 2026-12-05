@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import re
 import time
+from functools import lru_cache
 from typing import Any, cast
 
 import structlog
 from fastmcp import Client
+from semantica.context import ContextGraph
 
 from src.config import get_settings
+from src.semantica_layer.graph_adapter import (
+    DEFAULT_WWI_CATALOG,
+    check_entity_coverage,
+    hydrate_from_catalog,
+)
 
 logger = structlog.get_logger("cortexgraph.mcp")
 
@@ -92,24 +99,15 @@ LOCAL_SQL_REGISTRY: list[tuple[re.Pattern[str], dict[str, Any]]] = [
 ]
 
 
+@lru_cache(maxsize=1)
+def _get_wwi_context_graph() -> ContextGraph:
+    """Return a cached ContextGraph hydrated from the Wide World Importers catalog."""
+    return hydrate_from_catalog(DEFAULT_WWI_CATALOG)
+
+
 def _is_relational_query(query: str) -> bool:
-    """Check if query targets the Wide World Importers relational schema."""
-    clean = query.lower()
-    return any(
-        k in clean
-        for k in [
-            "wide world",
-            "customer",
-            "sale",
-            "order",
-            "invoice",
-            "stock",
-            "warehouse",
-            "relational database",
-            "database query",
-            "sql",
-        ]
-    )
+    """Deterministically check if query targets Wide World Importers entities in ContextGraph."""
+    return check_entity_coverage(_get_wwi_context_graph(), query)
 
 
 def _get_local_sql_fallback(query: str) -> dict[str, Any] | None:
@@ -241,16 +239,17 @@ class AutoOntologyMcpClient:
                 return False
         except Exception as exc:
             latency_ms = (time.perf_counter() - start_time) * 1000
-            # If FastMCP is unreachable, check if covered by local Wide World Importers semantic model
-            local_fallback = _get_local_sql_fallback(query)
-            if local_fallback is not None:
-                logger.info(
-                    "mcp_check_answerable_local_fallback",
-                    query=query,
-                    is_covered=True,
-                    reason="FastMCP server offline; covered by local Wide World Importers semantic model",
-                )
-                return True
+            # Only fall back to local mock registry when explicitly enabled
+            if get_settings().allow_mock_fallback:
+                local_fallback = _get_local_sql_fallback(query)
+                if local_fallback is not None:
+                    logger.info(
+                        "mcp_check_answerable_local_fallback",
+                        query=query,
+                        is_covered=True,
+                        reason="FastMCP server offline; covered by local Wide World Importers semantic model",
+                    )
+                    return True
 
             logger.warning(
                 "mcp_check_answerable_failed",
@@ -299,16 +298,17 @@ class AutoOntologyMcpClient:
                 }
         except Exception as exc:
             latency_ms = (time.perf_counter() - start_time) * 1000
-            # Fallback to local execution path for Wide World Importers when FastMCP is offline
-            local_fallback = _get_local_sql_fallback(query)
-            if local_fallback is not None:
-                logger.info(
-                    "mcp_ask_question_local_fallback",
-                    query=query,
-                    sql=local_fallback.get("sql"),
-                    rows_returned=local_fallback.get("row_count"),
-                )
-                return local_fallback
+            # Only fall back to local mock registry when explicitly enabled
+            if get_settings().allow_mock_fallback:
+                local_fallback = _get_local_sql_fallback(query)
+                if local_fallback is not None:
+                    logger.info(
+                        "mcp_ask_question_local_fallback",
+                        query=query,
+                        sql=local_fallback.get("sql"),
+                        rows_returned=local_fallback.get("row_count"),
+                    )
+                    return local_fallback
 
             logger.error(
                 "mcp_ask_question_failed",

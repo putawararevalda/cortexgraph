@@ -93,6 +93,8 @@ def get_langfuse_runnable_config(
     user_id: str | None,
     trace_id: str,
     phase_tag: str,
+    provenance_id: str | None = None,
+    sha256_chain_head: str | None = None,
 ) -> RunnableConfig:
     """Create a LangGraph RunnableConfig instrumented with Langfuse tracing.
 
@@ -136,20 +138,41 @@ def get_langfuse_runnable_config(
     else:
         callbacks.append(NoOpCallbackHandler())
 
+    metadata: dict[str, Any] = {
+        "langfuse_session_id": thread_id,
+        "langfuse_user_id": user_id or "anonymous",
+        "langfuse_tags": ["cortexgraph", phase_tag],
+    }
+    if provenance_id is not None:
+        metadata["provenance_id"] = provenance_id
+    if sha256_chain_head is not None:
+        metadata["sha256_chain_head"] = sha256_chain_head
+
     run_id_val: Any = trace_id
     config: RunnableConfig = {
         "callbacks": callbacks,
         "run_id": run_id_val,
-        "metadata": {
-            "langfuse_session_id": thread_id,
-            "langfuse_user_id": user_id or "anonymous",
-            "langfuse_tags": ["cortexgraph", phase_tag],
-        },
+        "metadata": metadata,
         "configurable": {
             "thread_id": thread_id,
         },
         "tags": ["cortexgraph", phase_tag],
     }
+    return config
+
+
+def attach_provenance_metadata(
+    config: dict[str, Any],
+    provenance_id: str | None,
+    sha256_chain_head: str | None,
+) -> dict[str, Any]:
+    """Attach Semantica provenance_id and sha256_chain_head to RunnableConfig metadata."""
+    meta = dict(config.get("metadata") or {})
+    if provenance_id is not None:
+        meta["provenance_id"] = provenance_id
+    if sha256_chain_head is not None:
+        meta["sha256_chain_head"] = sha256_chain_head
+    config["metadata"] = meta
     return config
 
 

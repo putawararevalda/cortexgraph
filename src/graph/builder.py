@@ -18,6 +18,7 @@ from src.graph.nodes import (
     direct_responder,
     document_grader,
     hallucination_grader,
+    hybrid_query_node,
     intent_router,
     mcp_sql_node,
     memory_manager,
@@ -62,6 +63,7 @@ def build_graph(
     builder.add_node("hallucination_grader", overrides.get("hallucination_grader", hallucination_grader))
     builder.add_node("memory_manager", overrides.get("memory_manager", memory_manager))
     builder.add_node("mcp_sql_node", overrides.get("mcp_sql_node", mcp_sql_node))
+    builder.add_node("hybrid_query_node", overrides.get("hybrid_query_node", hybrid_query_node))
 
     # Flow wiring
     builder.add_edge(START, "intent_router")
@@ -74,11 +76,15 @@ def build_graph(
             "query_analyzer": "query_analyzer",
             "direct_responder": "direct_responder",
             "mcp_sql_node": "mcp_sql_node",
+            "hybrid_query_node": "hybrid_query_node",
         },
     )
 
-    # Structured SQL branch
-    builder.add_edge("mcp_sql_node", "memory_manager")
+    # Structured SQL branch routed through hallucination_grader (removes is_grounded blind spot)
+    builder.add_edge("mcp_sql_node", "hallucination_grader")
+
+    # Hybrid dual-path branch (ChromaDB + ContextGraph + MCP SQL -> rag_synthesizer -> hallucination_grader)
+    builder.add_edge("hybrid_query_node", "rag_synthesizer")
 
     # Direct chitchat branch
     builder.add_edge("direct_responder", "memory_manager")

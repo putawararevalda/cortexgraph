@@ -12,6 +12,7 @@ def route_by_intent(state: AgentState | dict[str, Any]) -> str:
 
     - "knowledge_query" -> transitions to "query_analyzer"
     - "structured_data_query" -> transitions to "mcp_sql_node"
+    - "hybrid_query" -> transitions to "hybrid_query_node"
     - "chitchat" or "clarify" -> transitions to "direct_responder"
     """
     intent = state.get("intent", "chitchat")
@@ -19,6 +20,8 @@ def route_by_intent(state: AgentState | dict[str, Any]) -> str:
         return "query_analyzer"
     if intent == "structured_data_query":
         return "mcp_sql_node"
+    if intent == "hybrid_query":
+        return "hybrid_query_node"
     return "direct_responder"
 
 
@@ -62,6 +65,9 @@ def route_after_hallucination_check(state: AgentState | dict[str, Any]) -> str:
     )
 
     if is_hallucinated:
+        # Pure structured SQL queries without retrieved vault docs cannot be re-synthesized by rag_synthesizer.
+        if state.get("intent") == "structured_data_query" and not state.get("retrieved_docs"):
+            return "memory_manager"
         return "rag_synthesizer"
 
     return "memory_manager"

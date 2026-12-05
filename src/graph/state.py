@@ -12,6 +12,8 @@ __all__ = [
     "RetrievedChunk",
     "Citation",
     "SqlArtifact",
+    "PolicyVerdict",
+    "SemanticaProvenanceRef",
     "create_initial_state",
 ]
 
@@ -52,12 +54,47 @@ class SqlArtifact(BaseModel):
     execution_time_ms: float = 0.0
 
 
+class PolicyVerdict(BaseModel):
+    """Deterministic compliance and reasoning verdict for a ContextGraph + SqlArtifact."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    is_compliant: bool = True
+    shacl_valid: bool = True
+    violated_rules: list[str] = Field(default_factory=list)
+    temporal_conflicts: list[str] = Field(default_factory=list)
+    inferred_facts: list[str] = Field(default_factory=list)
+
+
+class SemanticaProvenanceRef(BaseModel):
+    """W3C PROV-O provenance reference with chained SHA-256 integrity metadata."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    provenance_id: str
+    prov_entity: str
+    prov_activity: str
+    prov_agent: str
+    was_derived_from: list[str] = Field(default_factory=list)
+    used_entities: list[str] = Field(default_factory=list)
+    sha256_checksum: str
+    sha256_chain_head: str
+    previous_checksum: str | None = None
+    invalidation_ids: list[str] = Field(default_factory=list)
+    invalidated_entities: list[str] = Field(default_factory=list)
+    chain_valid: bool = True
+    prov_format: str = "w3c-prov-o"
+    recorded_at: str = ""
+
+
 class AgentState(TypedDict, total=False):
     """The core state dictionary for the CortexGraph LangGraph agent."""
 
     messages: Annotated[list[AnyMessage], add_messages]
     summary: str
-    intent: Literal["chitchat", "knowledge_query", "structured_data_query", "clarify"]
+    intent: Literal[
+        "chitchat", "knowledge_query", "structured_data_query", "hybrid_query", "clarify"
+    ]
     original_query: str
     rewritten_query: str
     metadata_filters: dict[str, Any]
@@ -69,13 +106,18 @@ class AgentState(TypedDict, total=False):
     is_grounded: bool
     hallucination_critique: str | None
     sql_artifact: SqlArtifact | None
+    policy_verdict: PolicyVerdict | None
+    provenance_ref: SemanticaProvenanceRef | None
+    sub_queries: dict[str, str]
 
 
 def create_initial_state(
     original_query: str = "",
     messages: list[AnyMessage] | None = None,
     summary: str = "",
-    intent: Literal["chitchat", "knowledge_query", "structured_data_query", "clarify"] = "chitchat",
+    intent: Literal[
+        "chitchat", "knowledge_query", "structured_data_query", "hybrid_query", "clarify"
+    ] = "chitchat",
     rewritten_query: str = "",
     metadata_filters: dict[str, Any] | None = None,
     retrieved_docs: list[RetrievedChunk] | None = None,
@@ -86,6 +128,9 @@ def create_initial_state(
     is_grounded: bool = True,
     hallucination_critique: str | None = None,
     sql_artifact: SqlArtifact | None = None,
+    policy_verdict: PolicyVerdict | None = None,
+    provenance_ref: SemanticaProvenanceRef | None = None,
+    sub_queries: dict[str, str] | None = None,
 ) -> AgentState:
     """Helper to initialize an AgentState dict with standard defaults."""
     return AgentState(
@@ -103,4 +148,7 @@ def create_initial_state(
         is_grounded=is_grounded,
         hallucination_critique=hallucination_critique,
         sql_artifact=sql_artifact,
+        policy_verdict=policy_verdict,
+        provenance_ref=provenance_ref,
+        sub_queries=sub_queries or {},
     )

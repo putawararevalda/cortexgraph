@@ -73,6 +73,26 @@ class Settings(BaseSettings):
     auto_ontology_mcp_token: str = Field(
         default="", alias="AUTO_ONTOLOGY_MCP_TOKEN"
     )
+    allow_mock_fallback: bool = Field(
+        default=False, alias="ALLOW_MOCK_FALLBACK"
+    )
+
+    # Semantica AGI Graph & Temporal Configuration (Phase 6 ADR-001 / ADR-002)
+    semantica_graph_backend: Literal["memory", "oxigraph", "falkordb"] = Field(
+        default="memory", alias="SEMANTICA_GRAPH_BACKEND"
+    )
+    semantica_falkordb_host: str = Field(
+        default="localhost", alias="SEMANTICA_FALKORDB_HOST"
+    )
+    semantica_falkordb_port: int = Field(
+        default=6379, alias="SEMANTICA_FALKORDB_PORT"
+    )
+    semantica_temporal_sync_mode: Literal["on_demand", "hybrid_ttl"] = Field(
+        default="hybrid_ttl", alias="SEMANTICA_TEMPORAL_SYNC_MODE"
+    )
+    semantica_temporal_cache_ttl_seconds: int = Field(
+        default=300, alias="SEMANTICA_TEMPORAL_CACHE_TTL_SECONDS"
+    )
 
     # Telemetry and logging
     log_format: Literal["console", "json"] = Field(default="console", alias="LOG_FORMAT")

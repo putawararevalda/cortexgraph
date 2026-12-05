@@ -549,5 +549,200 @@
       "relevance_criteria": "Acknowledges absence of sci-fi board game notes.",
       "abstention_criteria": "Abstains cleanly."
     }
+  },
+  {
+    "id": "Q1.1",
+    "category": "semantica_cold_chain",
+    "query": "Which ColdRoomSensorNumber readings in Warehouse.ColdRoomTemperatures exceeded 5.0C?",
+    "expected_ground_truth_source_paths": [
+      "db://wideworldimporters"
+    ],
+    "ground_truth_answer": "Cold-room sensors with Temperature > 5.0C violate the WWI 5.0C cold-chain threshold and trigger deterministic H1_COLD_CHAIN_5C excursion alerts.",
+    "metadata_filters": {},
+    "temporal_check": false,
+    "rubric": {
+      "context_criteria": "Must query Warehouse.ColdRoomTemperatures and evaluate H1 cold-chain rule.",
+      "faithfulness_criteria": "Must flag temperatures > 5.0C deterministically via PolicyVerdict.",
+      "relevance_criteria": "Identifies offending ColdRoomSensorNumber readings."
+    }
+  },
+  {
+    "id": "Q1.2",
+    "category": "semantica_cold_chain",
+    "query": "Did any Warehouse.ColdRoomTemperatures_Archive intervals overlap with chilled stock delivery windows?",
+    "expected_ground_truth_source_paths": [
+      "db://wideworldimporters"
+    ],
+    "ground_truth_answer": "Temporal interval overlap over Warehouse.ColdRoomTemperatures_Archive ValidFrom/ValidTo detects cold-room excursion windows overlapping chilled deliveries.",
+    "metadata_filters": {},
+    "temporal_check": true,
+    "rubric": {
+      "context_criteria": "Must evaluate Allen interval overlap on ColdRoomTemperatures_Archive.",
+      "faithfulness_criteria": "Must report temporal overlap results with ValidFrom/ValidTo.",
+      "relevance_criteria": "Answers cold-room archive interval overlap."
+    }
+  },
+  {
+    "id": "Q1.3",
+    "category": "semantica_hybrid_sop_sql",
+    "query": "Which chilled stock items experienced cold-room temperatures above 5.0C, and per our internal cold-chain SOP how should they be escalated?",
+    "expected_ground_truth_source_paths": [
+      "data/wwi_sops/wwi_cold_chain_sop.md",
+      "db://wideworldimporters"
+    ],
+    "ground_truth_answer": "Chilled stock items (IsChillerStock=1) exposed to > 5.0C violate H1_COLD_CHAIN_5C and must be quarantined and escalated per wwi_cold_chain_sop.md.",
+    "metadata_filters": {},
+    "temporal_check": false,
+    "rubric": {
+      "context_criteria": "Must retrieve wwi_cold_chain_sop.md from ChromaDB and query ColdRoomTemperatures.",
+      "faithfulness_criteria": "Must cite both SOP policy and SQL/PolicyVerdict.",
+      "relevance_criteria": "Provides both affected items and SOP escalation steps."
+    }
+  },
+  {
+    "id": "Q2.1",
+    "category": "semantica_temporal_credit",
+    "query": "What was the active CreditLimit for customer 101 in Sales.Customers_Archive at InvoiceDate 2026-09-15?",
+    "expected_ground_truth_source_paths": [
+      "db://wideworldimporters"
+    ],
+    "ground_truth_answer": "Point-in-time state_at evaluation on Sales.Customers_Archive (ValidFrom <= InvoiceDate < ValidTo) returns the exact historical CreditLimit active on 2026-09-15.",
+    "metadata_filters": {},
+    "temporal_check": true,
+    "rubric": {
+      "context_criteria": "Must evaluate point-in-time state_at on Sales.Customers_Archive.",
+      "faithfulness_criteria": "Must use ValidFrom/ValidTo interval boundaries.",
+      "relevance_criteria": "Returns the historical CreditLimit at InvoiceDate."
+    }
+  },
+  {
+    "id": "Q2.2",
+    "category": "semantica_temporal_credit",
+    "query": "Which invoices exceeded the customer's historical CreditLimit active in Sales.Customers_Archive at the time of InvoiceDate?",
+    "expected_ground_truth_source_paths": [
+      "db://wideworldimporters"
+    ],
+    "ground_truth_answer": "Temporal credit audit compares invoice totals against the ValidFrom/ValidTo active CreditLimit at InvoiceDate and flags violations.",
+    "metadata_filters": {},
+    "temporal_check": true,
+    "rubric": {
+      "context_criteria": "Must join Invoices with Customers_Archive point-in-time intervals.",
+      "faithfulness_criteria": "Must report deterministic PolicyVerdict credit breaches.",
+      "relevance_criteria": "Lists invoices exceeding point-in-time CreditLimit."
+    }
+  },
+  {
+    "id": "Q2.3",
+    "category": "semantica_temporal_credit",
+    "query": "Show all CreditLimit changes in Sales.Customers_Archive across ValidFrom and ValidTo windows for Tailspin Toys.",
+    "expected_ground_truth_source_paths": [
+      "db://wideworldimporters"
+    ],
+    "ground_truth_answer": "Bi-temporal history from Sales.Customers_Archive lists each CreditLimit version bounded by ValidFrom and ValidTo.",
+    "metadata_filters": {},
+    "temporal_check": true,
+    "rubric": {
+      "context_criteria": "Must inspect ValidFrom/ValidTo history in Customers_Archive.",
+      "faithfulness_criteria": "Preserves exact temporal intervals.",
+      "relevance_criteria": "Shows chronological CreditLimit changes."
+    }
+  },
+  {
+    "id": "Q3.1",
+    "category": "semantica_hybrid_sop_sql",
+    "query": "Which stock items in Warehouse.StockItemHoldings are below ReorderLevel, and per our internal supplier risk SOP how should chiller items be escalated?",
+    "expected_ground_truth_source_paths": [
+      "data/wwi_sops/wwi_supplier_risk_reorder_sop.md",
+      "db://wideworldimporters"
+    ],
+    "ground_truth_answer": "Low-stock items (QuantityOnHand < ReorderLevel) with IsChillerStock=1 require immediate reorder escalation per wwi_supplier_risk_reorder_sop.md.",
+    "metadata_filters": {},
+    "temporal_check": false,
+    "rubric": {
+      "context_criteria": "Must retrieve wwi_supplier_risk_reorder_sop.md and query StockItemHoldings.",
+      "faithfulness_criteria": "Must cite SOP and SQL results.",
+      "relevance_criteria": "Identifies low-stock items and chiller escalation."
+    }
+  },
+  {
+    "id": "Q3.2",
+    "category": "semantica_hybrid_sop_sql",
+    "query": "Which open purchase orders are with high-risk suppliers flagged in our internal supplier risk SOP?",
+    "expected_ground_truth_source_paths": [
+      "data/wwi_sops/wwi_supplier_risk_reorder_sop.md",
+      "db://wideworldimporters"
+    ],
+    "ground_truth_answer": "Fabrikam, Inc. is flagged on the internal high-risk watchlist in wwi_supplier_risk_reorder_sop.md and matched deterministically against open PurchaseOrders.",
+    "metadata_filters": {},
+    "temporal_check": false,
+    "rubric": {
+      "context_criteria": "Must link Fabrikam, Inc. from wwi_supplier_risk_reorder_sop.md to Purchasing.PurchaseOrders.",
+      "faithfulness_criteria": "Must flag Fabrikam, Inc. via PolicyVerdict.",
+      "relevance_criteria": "Lists open purchase orders for watchlist suppliers."
+    }
+  },
+  {
+    "id": "Q3.3",
+    "category": "semantica_supply_chain",
+    "query": "What is the gap to TargetStockLevel by Supplier for items where QuantityOnHand is below ReorderLevel?",
+    "expected_ground_truth_source_paths": [
+      "db://wideworldimporters"
+    ],
+    "ground_truth_answer": "Aggregates SUM(TargetStockLevel - QuantityOnHand) grouped by Supplier for low-stock items.",
+    "metadata_filters": {},
+    "temporal_check": false,
+    "rubric": {
+      "context_criteria": "Must query StockItemHoldings joined with StockItems and Suppliers.",
+      "faithfulness_criteria": "Must cite SQL execution artifact.",
+      "relevance_criteria": "Reports gap to TargetStockLevel per supplier."
+    }
+  },
+  {
+    "id": "Q4.1",
+    "category": "semantica_provenance",
+    "query": "Trace the W3C PROV-O order-to-cash lineage from Sales.Orders to Sales.Invoices and StockItemTransactions.",
+    "expected_ground_truth_source_paths": [
+      "db://wideworldimporters"
+    ],
+    "ground_truth_answer": "SemanticaProvenanceRef records W3C PROV-O prov:Entity, prov:Activity, prov:Agent, and prov:wasDerivedFrom with chained SHA-256 checksums.",
+    "metadata_filters": {},
+    "temporal_check": false,
+    "rubric": {
+      "context_criteria": "Must produce SemanticaProvenanceRef with valid SHA-256 chain.",
+      "faithfulness_criteria": "Must ground lineage in SQL and PROV-O metadata.",
+      "relevance_criteria": "Traces order-to-cash lineage."
+    }
+  },
+  {
+    "id": "Q4.2",
+    "category": "semantica_provenance",
+    "query": "Verify cryptographic SHA-256 provenance integrity for the generated invoice audit report.",
+    "expected_ground_truth_source_paths": [
+      "db://wideworldimporters"
+    ],
+    "ground_truth_answer": "ProvenanceManager.verify_chain() confirms unbroken SHA-256 hash links from source SQL entities to synthesized response.",
+    "metadata_filters": {},
+    "temporal_check": false,
+    "rubric": {
+      "context_criteria": "Must verify SHA-256 chain integrity.",
+      "faithfulness_criteria": "Reports verify_chain valid=True and chain head.",
+      "relevance_criteria": "Confirms cryptographic provenance."
+    }
+  },
+  {
+    "id": "Q4.3",
+    "category": "semantica_provenance",
+    "query": "Detect any post-invoice customer edits where LastEditedWhen > InvoiceDate and record W3C PROV-O invalidation.",
+    "expected_ground_truth_source_paths": [
+      "db://wideworldimporters"
+    ],
+    "ground_truth_answer": "Post-invoice edits (LastEditedWhen > InvoiceDate) trigger prov:Invalidation entries in ProvenanceManager and temporal_conflicts in PolicyVerdict.",
+    "metadata_filters": {},
+    "temporal_check": true,
+    "rubric": {
+      "context_criteria": "Must detect LastEditedWhen > InvoiceDate and emit prov:Invalidation.",
+      "faithfulness_criteria": "Must populate invalidation_ids in SemanticaProvenanceRef.",
+      "relevance_criteria": "Identifies post-invoice edits and invalidations."
+    }
   }
 ]

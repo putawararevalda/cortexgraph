@@ -9,14 +9,16 @@ import httpx
 import pytest
 
 # Force offline mock credentials before any application modules read environment
-os.environ["OPENAI_API_KEY"] = "sk-mock-deterministic-key-00000000"
-os.environ["OPENAI_MODEL"] = "gpt-4o-mini"
-os.environ["CHROMA_HOST"] = "localhost"
-os.environ["CHROMA_PORT"] = "8001"
-os.environ["LANGFUSE_PUBLIC_KEY"] = "pk-lf-mock-public-key"
-os.environ["LANGFUSE_SECRET_KEY"] = "sk-lf-mock-secret-key"
-os.environ["LOG_FORMAT"] = "console"
-os.environ["DEBUG"] = "false"
+# unless running the zero-mock live E2E suite (RUN_LIVE_E2E=1).
+if os.getenv("RUN_LIVE_E2E") != "1":
+    os.environ["OPENAI_API_KEY"] = "sk-mock-deterministic-key-00000000"
+    os.environ["OPENAI_MODEL"] = "gpt-4o-mini"
+    os.environ["CHROMA_HOST"] = "localhost"
+    os.environ["CHROMA_PORT"] = "8001"
+    os.environ["LANGFUSE_PUBLIC_KEY"] = "pk-lf-mock-public-key"
+    os.environ["LANGFUSE_SECRET_KEY"] = "sk-lf-mock-secret-key"
+    os.environ["LOG_FORMAT"] = "console"
+    os.environ["DEBUG"] = "false"
 
 from src.api.main import app as fastapi_app
 from src.config import Settings, get_settings

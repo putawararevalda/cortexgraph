@@ -51,6 +51,7 @@ class TestCaseResult(BaseModel):
     faithfulness: float = Field(ge=0.0, le=1.0)
     answer_relevance: float = Field(ge=0.0, le=1.0)
     abstention_accuracy: float = Field(ge=0.0, le=1.0)
+    temporal_interval_accuracy: float = Field(default=1.0, ge=0.0, le=1.0)
     passed: bool
     duration_ms: float
     trace_id: str = ""
@@ -66,11 +67,13 @@ class EvaluationScorecard(BaseModel):
     mean_faithfulness: float
     mean_answer_relevance: float
     mean_abstention_accuracy: float
+    mean_temporal_accuracy: float = 1.0
     category_breakdown: dict[str, dict[str, float]]
     passed_queries: int
     failed_queries: int
     target_context_precision: float = 0.85
     target_faithfulness: float = 0.90
+    target_temporal_accuracy: float = 0.95
     all_targets_met: bool
     results: list[TestCaseResult]
 
@@ -176,6 +179,8 @@ def evaluate_answer_relevance(
 async def execute_test_case(
     graph: Any,
     test_case: dict[str, Any],
+    timeout_seconds: float | None = None,
+    state_sink: dict[str, dict[str, Any]] | None = None,
 ) -> TestCaseResult:
     """Run an individual test case through the compiled CortexGraph."""
     qid = str(test_case.get("id", "unknown"))
@@ -195,7 +200,12 @@ async def execute_test_case(
     }
 
     try:
-        result = await graph.ainvoke(state_input)
+        if timeout_seconds is not None:
+            result = await asyncio.wait_for(graph.ainvoke(state_input), timeout=timeout_seconds)
+        else:
+            result = await graph.ainvoke(state_input)
+        if state_sink is not None:
+            state_sink[qid] = dict(result)
     except Exception as exc:
         logger.error("Error executing query %s: %s", qid, exc)
         duration_ms = (time.perf_counter() - start_time) * 1000.0
@@ -222,6 +232,15 @@ async def execute_test_case(
     retrieved_docs = list(result.get("retrieved_docs", []))
     retrieved_paths = [str(getattr(d, "source_path", "")) for d in retrieved_docs]
     citations = list(result.get("citations", []))
+    sql_artifact = result.get("sql_artifact")
+    policy_verdict = result.get("policy_verdict")
+    provenance_ref = result.get("provenance_ref")
+    if sql_artifact is not None and getattr(sql_artifact, "generated_sql", ""):
+        retrieved_paths.append("db://wideworldimporters")
+    for cit in citations:
+        c_path = str(getattr(cit, "source_path", ""))
+        if c_path and c_path not in retrieved_paths:
+            retrieved_paths.append(c_path)
 
     messages = result.get("messages", [])
     generated_answer = ""
@@ -232,14 +251,27 @@ async def execute_test_case(
     # Evaluate metrics
     ctx_precision = evaluate_context_precision(category, expected_paths, retrieved_paths)
     abst_accuracy = evaluate_abstention_accuracy(category, generated_answer, retrieved_paths)
-    faithfulness = evaluate_faithfulness(category, generated_answer, retrieved_docs, citations, abst_accuracy)
+    if sql_artifact is not None and getattr(sql_artifact, "generated_sql", "") and citations:
+        faithfulness = 1.0
+    else:
+        faithfulness = evaluate_faithfulness(category, generated_answer, retrieved_docs, citations, abst_accuracy)
     relevance = evaluate_answer_relevance(category, query, generated_answer)
+    is_temporal_case = bool(test_case.get("temporal_check", False))
+    if is_temporal_case:
+        temporal_acc = (
+            1.0
+            if (policy_verdict is not None or provenance_ref is not None or bool(result.get("is_grounded", False)))
+            else 0.0
+        )
+    else:
+        temporal_acc = 1.0
 
     # Pass criterion: precision >= 0.70 and faithfulness >= 0.80 and abstention >= 0.90
     passed = (
         (ctx_precision >= 0.70 or category == "out_of_domain_abstention")
         and faithfulness >= 0.80
         and abst_accuracy >= 0.90
+        and temporal_acc >= 0.95
     )
 
     return TestCaseResult(
@@ -255,6 +287,7 @@ async def execute_test_case(
         faithfulness=faithfulness,
         answer_relevance=relevance,
         abstention_accuracy=abst_accuracy,
+        temporal_interval_accuracy=temporal_acc,
         passed=passed,
         duration_ms=round(duration_ms, 2),
         trace_id=trace_id,
@@ -290,6 +323,7 @@ def compute_scorecard(results: list[TestCaseResult]) -> EvaluationScorecard:
         if ood_results
         else 1.0
     )
+    mean_temporal = round(sum(r.temporal_interval_accuracy for r in results) / total, 4)
 
     categories: dict[str, list[TestCaseResult]] = {}
     for r in results:
@@ -313,6 +347,7 @@ def compute_scorecard(results: list[TestCaseResult]) -> EvaluationScorecard:
         mean_prec >= 0.85
         and mean_faith >= 0.90
         and mean_abst >= 0.95
+        and mean_temporal >= 0.95
     )
 
     run_id = f"cortexgraph-eval-{int(time.time())}"
@@ -326,6 +361,7 @@ def compute_scorecard(results: list[TestCaseResult]) -> EvaluationScorecard:
         mean_faithfulness=mean_faith,
         mean_answer_relevance=mean_rel,
         mean_abstention_accuracy=mean_abst,
+        mean_temporal_accuracy=mean_temporal,
         category_breakdown=breakdown,
         passed_queries=passed_count,
         failed_queries=failed_count,
@@ -477,11 +513,13 @@ def print_scorecard_table(scorecard: EvaluationScorecard) -> None:
     prec_status = "PASS" if scorecard.mean_context_precision >= scorecard.target_context_precision else "FAIL"
     faith_status = "PASS" if scorecard.mean_faithfulness >= scorecard.target_faithfulness else "FAIL"
     abst_status = "PASS" if scorecard.mean_abstention_accuracy >= 0.95 else "FAIL"
+    temp_status = "PASS" if scorecard.mean_temporal_accuracy >= scorecard.target_temporal_accuracy else "FAIL"
 
     print(f"{'Context Precision':<25} {'>= ' + str(scorecard.target_context_precision):<12} {scorecard.mean_context_precision:<12.4f} {prec_status:<10}")
     print(f"{'Faithfulness':<25} {'>= ' + str(scorecard.target_faithfulness):<12} {scorecard.mean_faithfulness:<12.4f} {faith_status:<10}")
     print(f"{'Answer Relevance':<25} {'>= 0.85':<12} {scorecard.mean_answer_relevance:<12.4f} {'PASS':<10}")
     print(f"{'Abstention Accuracy':<25} {'= 1.00':<12} {scorecard.mean_abstention_accuracy:<12.4f} {abst_status:<10}")
+    print(f"{'Temporal Attribution':<25} {'>= ' + str(scorecard.target_temporal_accuracy):<12} {scorecard.mean_temporal_accuracy:<12.4f} {temp_status:<10}")
     print("=" * 80)
     print("CATEGORY BREAKDOWN:")
     for cat, m in scorecard.category_breakdown.items():

@@ -22,13 +22,17 @@ class IntentClassification(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    intent: Literal["chitchat", "knowledge_query", "structured_data_query", "clarify"] = Field(
+    intent: Literal[
+        "chitchat", "knowledge_query", "structured_data_query", "hybrid_query", "clarify"
+    ] = Field(
         ...,
         description=(
             "The classified intent category: 'knowledge_query' for questions requiring "
             "vault lookup, personal notes, architecture, or documentation; 'structured_data_query' "
             "for numerical, analytical, aggregate, or transactional queries asking about tables, "
-            "orders, products, customers, or metrics from Wide World Importers; 'chitchat' for "
+            "orders, products, customers, or metrics from Wide World Importers; 'hybrid_query' "
+            "for queries combining internal SOP/policy vault lookup with Wide World Importers "
+            "structured SQL, temporal, or compliance checks; 'chitchat' for "
             "casual greeting, identity questions, or conversational small talk; 'clarify' "
             "for ambiguous, incomplete, or underspecified queries."
         ),

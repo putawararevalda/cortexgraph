@@ -157,15 +157,21 @@ async def chat_endpoint(
     raw_citations = result.get("citations", [])
     citations: list[Citation] = [_parse_citation(c) for c in raw_citations]
 
+    provenance_ref = result.get("provenance_ref")
+    response_metadata: dict[str, Any] = {
+        "intent": result.get("intent", "chitchat"),
+        "relevance_status": result.get("relevance_status", ""),
+    }
+    if provenance_ref is not None:
+        response_metadata["provenance_id"] = getattr(provenance_ref, "provenance_id", None)
+        response_metadata["sha256_chain_head"] = getattr(provenance_ref, "sha256_chain_head", None)
+
     return ChatResponse(
         thread_id=thread_id,
         response=response_text,
         citations=citations,
         run_id=run_id,
-        metadata={
-            "intent": result.get("intent", "chitchat"),
-            "relevance_status": result.get("relevance_status", ""),
-        },
+        metadata=response_metadata,
     )
 
 
