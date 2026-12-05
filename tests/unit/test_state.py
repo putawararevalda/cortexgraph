@@ -149,6 +149,7 @@ class TestStateSchemaAndModels:
         assert state["original_query"] == "What is CRAG?"
         assert state["summary"] == ""
         assert state["intent"] == "chitchat"
+        assert state["provenance_mode"] == "none"
         assert state["messages"] == []
         assert state["rewritten_query"] == ""
         assert state["metadata_filters"] == {}
@@ -179,6 +180,23 @@ class TestStateSchemaAndModels:
         assert state["sql_artifact"] is not None
         assert state["sql_artifact"].row_count == 3
         assert state["sql_artifact"].data_preview[0]["stock_item_name"] == "USB Flash Drive"
+
+    def test_create_initial_state_provenance_audit_and_mode(self) -> None:
+        state = create_initial_state(
+            original_query="Verify SHA-256 chain integrity.",
+            intent="provenance_audit",
+            provenance_mode="verify_only",
+        )
+        assert state["intent"] == "provenance_audit"
+        assert state["provenance_mode"] == "verify_only"
+
+        lineage_state = create_initial_state(
+            original_query="Trace order-to-cash lineage.",
+            intent="structured_data_query",
+            provenance_mode="attach_lineage",
+        )
+        assert lineage_state["intent"] == "structured_data_query"
+        assert lineage_state["provenance_mode"] == "attach_lineage"
 
 
 class TestCheckpointerPersistence:

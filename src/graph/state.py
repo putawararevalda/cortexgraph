@@ -93,8 +93,14 @@ class AgentState(TypedDict, total=False):
     messages: Annotated[list[AnyMessage], add_messages]
     summary: str
     intent: Literal[
-        "chitchat", "knowledge_query", "structured_data_query", "hybrid_query", "clarify"
+        "chitchat",
+        "knowledge_query",
+        "structured_data_query",
+        "hybrid_query",
+        "provenance_audit",
+        "clarify",
     ]
+    provenance_mode: Literal["none", "attach_lineage", "verify_only"]
     original_query: str
     rewritten_query: str
     metadata_filters: dict[str, Any]
@@ -116,8 +122,14 @@ def create_initial_state(
     messages: list[AnyMessage] | None = None,
     summary: str = "",
     intent: Literal[
-        "chitchat", "knowledge_query", "structured_data_query", "hybrid_query", "clarify"
+        "chitchat",
+        "knowledge_query",
+        "structured_data_query",
+        "hybrid_query",
+        "provenance_audit",
+        "clarify",
     ] = "chitchat",
+    provenance_mode: Literal["none", "attach_lineage", "verify_only"] = "none",
     rewritten_query: str = "",
     metadata_filters: dict[str, Any] | None = None,
     retrieved_docs: list[RetrievedChunk] | None = None,
@@ -137,6 +149,7 @@ def create_initial_state(
         messages=messages or [],
         summary=summary,
         intent=intent,
+        provenance_mode=provenance_mode,
         original_query=original_query,
         rewritten_query=rewritten_query,
         metadata_filters=metadata_filters or {},

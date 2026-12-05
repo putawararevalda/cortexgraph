@@ -33,14 +33,45 @@ class TestStructuredOutputSchemas:
             "knowledge_query",
             "structured_data_query",
             "hybrid_query",
+            "provenance_audit",
             "clarify",
         ]
         for intent in valid_intents:
             model = IntentClassification(intent=intent, reasoning="Test reason")  # type: ignore[arg-type]
             assert model.intent == intent
+            assert model.provenance_mode == "none"
             assert model.reasoning == "Test reason"
             assert model.rag_query is None
             assert model.sql_query is None
+
+    def test_intent_classification_provenance_modes(self) -> None:
+        verify_model = IntentClassification(
+            intent="provenance_audit",
+            provenance_mode="verify_only",
+            reasoning="Pure SHA-256 provenance verification.",
+        )
+        assert verify_model.intent == "provenance_audit"
+        assert verify_model.provenance_mode == "verify_only"
+        assert verify_model.rag_query is None
+        assert verify_model.sql_query is None
+
+        lineage_model = IntentClassification(
+            intent="structured_data_query",
+            provenance_mode="attach_lineage",
+            reasoning="Relational query requesting PROV-O lineage.",
+            sql_query="Query and list order-to-cash records joining Sales.Orders and Sales.Invoices.",
+        )
+        assert lineage_model.intent == "structured_data_query"
+        assert lineage_model.provenance_mode == "attach_lineage"
+        assert lineage_model.rag_query is None
+        assert lineage_model.sql_query is not None
+
+        with pytest.raises(ValidationError):
+            IntentClassification(
+                intent="provenance_audit",
+                provenance_mode="invalid_mode",  # type: ignore[arg-type]
+                reasoning="Invalid mode",
+            )
 
     def test_intent_classification_hybrid_sub_queries(self) -> None:
         model = IntentClassification(
@@ -433,3 +464,16 @@ class TestIntentRouterPromptAndTuning:
         assert "LastEditedWhen" in prompt_text
         assert "ValidFrom" in prompt_text
         assert "ValidTo" in prompt_text
+
+    def test_intent_router_prompt_precedence_and_provenance_mode(self) -> None:
+        """Verify PROMPT_INTENT_ROUTER defines 5-level precedence and provenance_mode rules."""
+        prompt_text = get_prompt("intent_router")
+        assert "PRECEDENCE 1" in prompt_text
+        assert "PRECEDENCE 2" in prompt_text
+        assert "PRECEDENCE 3" in prompt_text
+        assert "PRECEDENCE 4" in prompt_text
+        assert "PRECEDENCE 5" in prompt_text
+        assert "provenance_audit" in prompt_text
+        assert "provenance_mode" in prompt_text
+        assert "verify_only" in prompt_text
+        assert "attach_lineage" in prompt_text
