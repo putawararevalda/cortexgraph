@@ -1,0 +1,1758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CortexGraph Phase 6 — Semantica 12-Question End-to-End Animation (Q1.1–Q4.3)</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #11182c;
+      --panel-2: #161f38;
+      --border: #263354;
+      --text: #e6ecf8;
+      --muted: #93a4c4;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #c084fc;
+      --teal: #2dd4bf;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+    }
+
+    .app {
+      max-width: 1560px;
+      margin: 0 auto;
+      padding: 16px 20px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Header */
+    .header {
+      background: linear-gradient(135deg, #11182c 0%, #17223d 100%);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .title-block h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .title-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    .subtitle {
+      margin: 4px 0 0;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .mode-toggle {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .mode-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .mode-btn.active {
+      background: var(--accent-2);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(129, 140, 248, 0.35);
+    }
+
+    /* Filter & Question Selector */
+    .selector-bar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .hypothesis-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .row-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      font-weight: 700;
+      margin-right: 4px;
+    }
+    .pill-btn {
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .pill-btn:hover { border-color: var(--accent); color: var(--text); }
+    .pill-btn.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .question-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
+      gap: 8px;
+    }
+    .q-btn {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      border-radius: 9px;
+      padding: 7px 9px;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .q-btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .q-btn.active {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.14);
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+    .q-btn.hidden { display: none; }
+    .q-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+    .q-status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .dot-pass { background: var(--green); box-shadow: 0 0 6px var(--green); }
+    .dot-fail { background: var(--red); box-shadow: 0 0 6px var(--red); }
+    .dot-fixed { background: var(--teal); box-shadow: 0 0 6px var(--teal); }
+    .q-sub {
+      font-size: 10.5px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Playback Bar */
+    .playback-bar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .ctrl-btn {
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .ctrl-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+    .ctrl-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .ctrl-btn.primary {
+      background: var(--accent);
+      color: #061224;
+      border-color: var(--accent);
+    }
+    .ctrl-btn.primary:hover { filter: brightness(1.1); color: #061224; }
+
+    .speed-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-left: 6px;
+      background: var(--bg);
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .speed-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .speed-btn.active { background: var(--panel-2); color: var(--accent); }
+
+    .step-progress {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1;
+      min-width: 240px;
+      justify-content: flex-end;
+    }
+    .step-dots {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .step-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--border);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .step-dot.visited { background: rgba(56, 189, 248, 0.55); }
+    .step-dot.active { background: var(--accent); transform: scale(1.25); box-shadow: 0 0 8px var(--accent); }
+    .step-label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent);
+      font-family: var(--mono);
+    }
+
+    /* Main Workspace */
+    .workspace {
+      display: grid;
+      grid-template-columns: 1.38fr 1fr;
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 1120px) {
+      .workspace { grid-template-columns: 1fr; }
+    }
+
+    .canvas-card, .inspector-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .card-header {
+      padding: 11px 16px;
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .card-title {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .legend {
+      display: flex;
+      gap: 10px;
+      font-size: 11px;
+      color: var(--muted);
+      flex-wrap: wrap;
+    }
+    .legend-item { display: flex; align-items: center; gap: 5px; }
+    .swatch { width: 10px; height: 10px; border-radius: 3px; }
+
+    /* SVG Graph */
+    .svg-wrap {
+      padding: 10px;
+      background: radial-gradient(circle at 50% 25%, #131d38 0%, #0b1020 75%);
+    }
+    svg#pipelineSvg {
+      width: 100%;
+      height: auto;
+      display: block;
+      user-select: none;
+    }
+    .edge-path {
+      fill: none;
+      stroke: #2a395d;
+      stroke-width: 2;
+      transition: stroke 0.25s ease, stroke-width 0.25s ease, opacity 0.25s ease;
+    }
+    .edge-path.dashed { stroke-dasharray: 5 4; }
+    .edge-path.visited { stroke: #38bdf8; stroke-width: 2.5; opacity: 0.7; }
+    .edge-path.active {
+      stroke: #38bdf8;
+      stroke-width: 3.5;
+      filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.7));
+    }
+    .edge-path.dimmed { opacity: 0.22; }
+
+    .node-group { cursor: pointer; transition: opacity 0.25s ease; }
+    .node-group.dimmed { opacity: 0.32; }
+    .node-rect {
+      fill: #131c33;
+      stroke: #2e4069;
+      stroke-width: 1.6;
+      rx: 10;
+      transition: all 0.25s ease;
+    }
+    .node-group.visited .node-rect {
+      stroke: #38bdf8;
+      fill: #162342;
+    }
+    .node-group.active .node-rect {
+      stroke: #38bdf8;
+      stroke-width: 2.6;
+      fill: #1a2d54;
+      filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.55));
+    }
+    .node-group.fail .node-rect {
+      stroke: #ef4444;
+      fill: #2a1420;
+    }
+    .node-title {
+      fill: #e6ecf8;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: var(--mono);
+    }
+    .node-sub {
+      fill: #93a4c4;
+      font-size: 10px;
+      font-family: var(--sans);
+    }
+    .layer-box {
+      fill: rgba(17, 24, 44, 0.45);
+      stroke: #263354;
+      stroke-dasharray: 4 4;
+      rx: 12;
+    }
+    .layer-label {
+      fill: #7b8fb5;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    #queryToken {
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Inspector */
+    .inspector-body {
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 760px;
+      overflow-y: auto;
+    }
+    .query-banner {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .query-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 6px;
+      align-items: center;
+    }
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-family: var(--mono);
+    }
+    .badge-blue { background: rgba(56, 189, 248, 0.15); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.35); }
+    .badge-purple { background: rgba(192, 132, 252, 0.15); color: var(--purple); border: 1px solid rgba(192, 132, 252, 0.35); }
+    .badge-green { background: rgba(34, 197, 94, 0.15); color: var(--green); border: 1px solid rgba(34, 197, 94, 0.35); }
+    .badge-red { background: rgba(239, 68, 68, 0.15); color: var(--red); border: 1px solid rgba(239, 68, 68, 0.35); }
+    .badge-amber { background: rgba(245, 158, 11, 0.15); color: var(--amber); border: 1px solid rgba(245, 158, 11, 0.35); }
+    .badge-teal { background: rgba(45, 212, 191, 0.15); color: var(--teal); border: 1px solid rgba(45, 212, 191, 0.35); }
+
+    .query-text {
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: var(--text);
+      margin: 0;
+    }
+
+    .step-card {
+      background: var(--panel-2);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .step-card h3 {
+      margin: 0 0 6px;
+      font-size: 13.5px;
+      color: var(--accent);
+      font-family: var(--mono);
+    }
+    .step-card p {
+      margin: 0;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--text);
+    }
+
+    .detail-section {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .detail-section h4 {
+      margin: 0 0 8px;
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    pre.code-block {
+      margin: 0;
+      padding: 9px 10px;
+      background: #070b16;
+      border: 1px solid #1d2844;
+      border-radius: 7px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: #cbd5e1;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .kv-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 10px;
+      font-size: 12px;
+    }
+    .kv-item {
+      background: #0d1426;
+      border: 1px solid #1f2b49;
+      border-radius: 6px;
+      padding: 6px 8px;
+    }
+    .kv-k { font-size: 10.5px; color: var(--muted); font-family: var(--mono); }
+    .kv-v { font-size: 12px; font-weight: 600; color: var(--text); margin-top: 2px; font-family: var(--mono); word-break: break-all; }
+
+    .metrics-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    .metric-box {
+      background: #0d1426;
+      border: 1px solid #1f2b49;
+      border-radius: 7px;
+      padding: 6px 8px;
+      text-align: center;
+    }
+    .metric-val { font-size: 13px; font-weight: 700; font-family: var(--mono); color: var(--accent); }
+    .metric-lbl { font-size: 10px; color: var(--muted); margin-top: 2px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Header -->
+    <header class="header">
+      <div class="title-block">
+        <h1>
+          CortexGraph Phase 6 — Semantica End-to-End Flow
+          <span class="title-badge">Q1.1–Q4.3 · 12 Golden Queries</span>
+        </h1>
+        <p class="subtitle">
+          LangGraph StateGraph + ChromaDB SOP Retrieval + NVIDIA Auto-Ontology MCP + Semantica AGI (ContextGraph · Temporal · PolicyEngine/SHACL/Datalog/Rete · W3C PROV-O)
+        </p>
+      </div>
+      <div class="mode-toggle" title="Switch between KNOW-37 live baseline telemetry and KNOW-38 structured decomposition & routing fixes">
+        <button class="mode-btn active" id="modeKnow37" data-mode="know37">KNOW-37 Live E2E (7/12)</button>
+        <button class="mode-btn" id="modeKnow38" data-mode="know38">KNOW-38 Hardened Routing</button>
+      </div>
+    </header>
+
+    <!-- Selector & Hypothesis Filters -->
+    <section class="selector-bar">
+      <div class="hypothesis-row">
+        <span class="row-label">Hypothesis:</span>
+        <button class="pill-btn active" data-filter="ALL">All (12)</button>
+        <button class="pill-btn" data-filter="H1">H1: Cold-Chain &amp; Allen Interval (Q1.1–Q1.3)</button>
+        <button class="pill-btn" data-filter="H2">H2: Temporal Credit Policy (Q2.1–Q2.3)</button>
+        <button class="pill-btn" data-filter="H3">H3: Supply Chain &amp; Reorder (Q3.1–Q3.3)</button>
+        <button class="pill-btn" data-filter="H4">H4: W3C PROV-O Audit (Q4.1–Q4.3)</button>
+      </div>
+      <div class="question-grid" id="questionGrid"></div>
+    </section>
+
+    <!-- Playback Controls -->
+    <section class="playback-bar">
+      <div class="controls">
+        <button class="ctrl-btn" id="btnReset">⏮ Reset</button>
+        <button class="ctrl-btn" id="btnPrev">◀ Step Prev</button>
+        <button class="ctrl-btn primary" id="btnPlay">▶ Play</button>
+        <button class="ctrl-btn" id="btnNext">Step Next ▶</button>
+        <div class="speed-group">
+          <button class="speed-btn" data-speed="0.5">0.5x</button>
+          <button class="speed-btn active" data-speed="1">1x</button>
+          <button class="speed-btn" data-speed="2">2x</button>
+        </div>
+      </div>
+      <div class="step-progress">
+        <div class="step-dots" id="stepDots"></div>
+        <span class="step-label" id="stepLabel">Step 1 / 1</span>
+      </div>
+    </section>
+
+    <!-- Main Split Workspace -->
+    <main class="workspace">
+      <!-- Left: SVG Architecture Diagram -->
+      <section class="canvas-card">
+        <div class="card-header">
+          <span class="card-title">LangGraph + Auto-Ontology + Semantica AGI Topology</span>
+          <div class="legend">
+            <span class="legend-item"><span class="swatch" style="background:#38bdf8"></span>Active / Visited</span>
+            <span class="legend-item"><span class="swatch" style="background:#ef4444"></span>E2E Gap / Abstain</span>
+            <span class="legend-item"><span class="swatch" style="background:#2e4069"></span>Inactive Branch</span>
+          </div>
+        </div>
+        <div class="svg-wrap">
+          <svg id="pipelineSvg" viewBox="0 0 860 660" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+              </marker>
+              <marker id="arrowDim" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#3b4d78" />
+              </marker>
+            </defs>
+
+            <!-- Layer Containers -->
+            <rect class="layer-box" x="18" y="138" width="824" height="196" />
+            <text class="layer-label" x="30" y="154">Dual / Branching Retrieval Layer (Unstructured ChromaDB vs. Structured Auto-Ontology MCP)</text>
+
+            <rect class="layer-box" x="18" y="350" width="824" height="148" />
+            <text class="layer-label" x="30" y="366">Semantica AGI Deterministic Reasoning &amp; Provenance Layer</text>
+
+            <rect class="layer-box" x="18" y="514" width="824" height="130" />
+            <text class="layer-label" x="30" y="530">Synthesis, Guardrails &amp; Persistent Memory</text>
+
+            <!-- Edges -->
+            <g id="edgesLayer">
+              <!-- Input -> intent_router -->
+              <path id="e-input-router" class="edge-path" d="M 210 64 L 315 64" marker-end="url(#arrowDim)" />
+              <!-- intent_router -> query_analyzer (knowledge_query) -->
+              <path id="e-router-qa" class="edge-path" d="M 340 94 L 130 168" marker-end="url(#arrowDim)" />
+              <!-- intent_router -> hybrid_query_node -->
+              <path id="e-router-hybrid" class="edge-path" d="M 425 94 L 425 168" marker-end="url(#arrowDim)" />
+              <!-- intent_router -> mcp_sql_node -->
+              <path id="e-router-mcp" class="edge-path" d="M 510 94 L 685 168" marker-end="url(#arrowDim)" />
+
+              <!-- hybrid_query_node -> chroma_retriever & mcp_sql_node -->
+              <path id="e-hybrid-chroma" class="edge-path" d="M 345 198 L 235 245" marker-end="url(#arrowDim)" />
+              <path id="e-hybrid-mcp" class="edge-path" d="M 505 198 L 605 198" marker-end="url(#arrowDim)" />
+
+              <!-- query_analyzer -> chroma_retriever -->
+              <path id="e-qa-chroma" class="edge-path" d="M 125 218 L 125 245" marker-end="url(#arrowDim)" />
+              <!-- chroma_retriever -> document_grader -->
+              <path id="e-chroma-grader" class="edge-path" d="M 235 280 L 290 280" marker-end="url(#arrowDim)" />
+              <!-- document_grader -> query_rewriter (MAX_RETRIES=2 loop) -->
+              <path id="e-grader-rewriter" class="edge-path dashed" d="M 380 315 C 380 338, 125 338, 125 315" marker-end="url(#arrowDim)" />
+
+              <!-- mcp_sql_node -> auto_ontology_mcp -->
+              <path id="e-mcp-auto" class="edge-path" d="M 700 222 L 700 245" marker-end="url(#arrowDim)" />
+
+              <!-- Retrieval -> Semantica Layer -->
+              <path id="e-auto-ctx" class="edge-path" d="M 700 312 L 150 385" marker-end="url(#arrowDim)" />
+              <path id="e-grader-ctx" class="edge-path" d="M 370 315 L 150 385" marker-end="url(#arrowDim)" />
+
+              <!-- Semantica Internal Chain -->
+              <path id="e-ctx-temp" class="edge-path" d="M 215 418 L 245 418" marker-end="url(#arrowDim)" />
+              <path id="e-temp-policy" class="edge-path" d="M 415 418 L 445 418" marker-end="url(#arrowDim)" />
+              <path id="e-policy-prov" class="edge-path" d="M 625 418 L 655 418" marker-end="url(#arrowDim)" />
+
+              <!-- Semantica / Grader -> rag_synthesizer / hallucination_grader -->
+              <path id="e-prov-synth" class="edge-path" d="M 740 462 L 195 548" marker-end="url(#arrowDim)" />
+              <path id="e-prov-halluc" class="edge-path" d="M 740 462 L 430 548" marker-end="url(#arrowDim)" />
+              <path id="e-grader-synth" class="edge-path" d="M 340 315 L 195 548" marker-end="url(#arrowDim)" />
+
+              <!-- Synthesis & Guardrails -->
+              <path id="e-synth-halluc" class="edge-path" d="M 250 582 L 320 582" marker-end="url(#arrowDim)" />
+              <path id="e-halluc-synth" class="edge-path dashed" d="M 410 618 C 370 638, 220 638, 175 618" marker-end="url(#arrowDim)" />
+              <path id="e-halluc-mem" class="edge-path" d="M 505 582 L 560 582" marker-end="url(#arrowDim)" />
+              <path id="e-mem-ans" class="edge-path" d="M 695 582 L 730 582" marker-end="url(#arrowDim)" />
+            </g>
+
+            <!-- Nodes -->
+            <g id="nodesLayer">
+              <g class="node-group" id="node-input" data-node="input" transform="translate(30,36)">
+                <rect class="node-rect" width="180" height="56" />
+                <text class="node-title" x="14" y="25">Input Query</text>
+                <text class="node-sub" x="14" y="43">User / Golden Eval Prompt</text>
+              </g>
+
+              <g class="node-group" id="node-intent_router" data-node="intent_router" transform="translate(315,36)">
+                <rect class="node-rect" width="220" height="56" />
+                <text class="node-title" x="14" y="25">intent_router</text>
+                <text class="node-sub" x="14" y="43">IntentClassification + Decompose</text>
+              </g>
+
+              <g class="node-group" id="node-query_analyzer" data-node="query_analyzer" transform="translate(35,166)">
+                <rect class="node-rect" width="180" height="52" />
+                <text class="node-title" x="12" y="23">query_analyzer</text>
+                <text class="node-sub" x="12" y="40">Metadata &amp; Tag Filters</text>
+              </g>
+
+              <g class="node-group" id="node-chroma_retriever" data-node="chroma_retriever" transform="translate(35,248)">
+                <rect class="node-rect" width="200" height="64" />
+                <text class="node-title" x="12" y="24">chroma_retriever</text>
+                <text class="node-sub" x="12" y="41">data/wwi_sops/*.md</text>
+                <text class="node-sub" x="12" y="55">second_brain_notes (113 chunks)</text>
+              </g>
+
+              <g class="node-group" id="node-document_grader" data-node="document_grader" transform="translate(290,248)">
+                <rect class="node-rect" width="185" height="64" />
+                <text class="node-title" x="12" y="24">document_grader</text>
+                <text class="node-sub" x="12" y="41">Relevance Check</text>
+                <text class="node-sub" x="12" y="55">Loop: MAX_RETRIES = 2</text>
+              </g>
+
+              <g class="node-group" id="node-hybrid_query_node" data-node="hybrid_query_node" transform="translate(335,166)">
+                <rect class="node-rect" width="180" height="52" />
+                <text class="node-title" x="12" y="23">hybrid_query_node</text>
+                <text class="node-sub" x="12" y="40">rag_query + sql_query</text>
+              </g>
+
+              <g class="node-group" id="node-mcp_sql_node" data-node="mcp_sql_node" transform="translate(605,166)">
+                <rect class="node-rect" width="190" height="52" />
+                <text class="node-title" x="12" y="23">mcp_sql_node</text>
+                <text class="node-sub" x="12" y="40">Auto-Ontology MCP Client</text>
+              </g>
+
+              <g class="node-group" id="node-auto_ontology_mcp" data-node="auto_ontology_mcp" transform="translate(575,248)">
+                <rect class="node-rect" width="245" height="64" />
+                <text class="node-title" x="12" y="24">NVIDIA Auto-Ontology MCP</text>
+                <text class="node-sub" x="12" y="41">check_answerable / ask_question</text>
+                <text class="node-sub" x="12" y="55">wideworldimporters (:3003/mcp)</text>
+              </g>
+
+              <!-- Semantica AGI Nodes -->
+              <g class="node-group" id="node-context_graph" data-node="context_graph" transform="translate(35,384)">
+                <rect class="node-rect" width="180" height="76" />
+                <text class="node-title" x="12" y="25">ContextGraph</text>
+                <text class="node-sub" x="12" y="43">Entity Resolution</text>
+                <text class="node-sub" x="12" y="58">WWI + SOP Graph Merge</text>
+              </g>
+
+              <g class="node-group" id="node-temporal_engine" data-node="temporal_engine" transform="translate(245,384)">
+                <rect class="node-rect" width="170" height="76" />
+                <text class="node-title" x="12" y="25">TemporalEngine</text>
+                <text class="node-sub" x="12" y="43">state_at(ValidFrom,To)</text>
+                <text class="node-sub" x="12" y="58">Allen overlaps / during</text>
+              </g>
+
+              <g class="node-group" id="node-policy_engine" data-node="policy_engine" transform="translate(445,384)">
+                <rect class="node-rect" width="180" height="76" />
+                <text class="node-title" x="12" y="25">PolicyEngine</text>
+                <text class="node-sub" x="12" y="43">SHACL · Datalog · Rete</text>
+                <text class="node-sub" x="12" y="58">→ PolicyVerdict</text>
+              </g>
+
+              <g class="node-group" id="node-provenance_mgr" data-node="provenance_mgr" transform="translate(655,384)">
+                <rect class="node-rect" width="175" height="76" />
+                <text class="node-title" x="12" y="25">ProvenanceManager</text>
+                <text class="node-sub" x="12" y="43">W3C PROV-O + SHA-256</text>
+                <text class="node-sub" x="12" y="58">prov:Invalidation (Q4.3)</text>
+              </g>
+
+              <!-- Synthesis & Guardrails -->
+              <g class="node-group" id="node-rag_synthesizer" data-node="rag_synthesizer" transform="translate(35,548)">
+                <rect class="node-rect" width="215" height="68" />
+                <text class="node-title" x="12" y="26">rag_synthesizer</text>
+                <text class="node-sub" x="12" y="44">Grounded Answer +</text>
+                <text class="node-sub" x="12" y="58">Inline [Source: ...] Citations</text>
+              </g>
+
+              <g class="node-group" id="node-hallucination_grader" data-node="hallucination_grader" transform="translate(320,548)">
+                <rect class="node-rect" width="185" height="68" />
+                <text class="node-title" x="12" y="26">hallucination_grader</text>
+                <text class="node-sub" x="12" y="44">is_grounded Check</text>
+                <text class="node-sub" x="12" y="58">Circuit Breaker: MAX=2</text>
+              </g>
+
+              <g class="node-group" id="node-memory_manager" data-node="memory_manager" transform="translate(560,548)">
+                <rect class="node-rect" width="135" height="68" />
+                <text class="node-title" x="12" y="26">memory_mgr</text>
+                <text class="node-sub" x="12" y="44">Checkpointer</text>
+                <text class="node-sub" x="12" y="58">Summary / State</text>
+              </g>
+
+              <g class="node-group" id="node-final_answer" data-node="final_answer" transform="translate(730,548)">
+                <rect class="node-rect" width="105" height="68" />
+                <text class="node-title" x="12" y="26">Final</text>
+                <text class="node-title" x="12" y="42">Answer</text>
+                <text class="node-sub" x="12" y="58">Cited Output</text>
+              </g>
+            </g>
+
+            <!-- Animated Query Token -->
+            <g id="queryToken" transform="translate(120,64)">
+              <circle r="11" fill="#38bdf8" opacity="0.28" />
+              <circle r="6" fill="#38bdf8" stroke="#ffffff" stroke-width="2" />
+            </g>
+          </svg>
+        </div>
+      </section>
+
+      <!-- Right: Live Step Inspector -->
+      <aside class="inspector-card">
+        <div class="card-header">
+          <span class="card-title">Live Step Inspector</span>
+          <span class="badge badge-blue" id="inspectorQBadge">Q1.1</span>
+        </div>
+        <div class="inspector-body" id="inspectorBody">
+          <!-- Populated dynamically -->
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    const NODE_CENTERS = {
+      input: [120, 64],
+      intent_router: [425, 64],
+      query_analyzer: [125, 192],
+      chroma_retriever: [135, 280],
+      document_grader: [382, 280],
+      hybrid_query_node: [425, 192],
+      mcp_sql_node: [700, 192],
+      auto_ontology_mcp: [697, 280],
+      context_graph: [125, 422],
+      temporal_engine: [330, 422],
+      policy_engine: [535, 422],
+      provenance_mgr: [742, 422],
+      rag_synthesizer: [142, 582],
+      hallucination_grader: [412, 582],
+      memory_manager: [627, 582],
+      final_answer: [782, 582],
+    };
+
+    const QUESTIONS = [
+      {
+        id: "Q1.1",
+        hypothesis: "H1",
+        category: "semantica_cold_chain",
+        query: "Which ColdRoomSensorNumber readings in Warehouse.ColdRoomTemperatures exceeded 5.0C?",
+        intent_37: "structured_data_query",
+        intent_38: "structured_data_query",
+        status_37: "pass",
+        status_38: "pass",
+        sop_docs: [],
+        decomposed: null,
+        sql: "SELECT coldroomsensornumber\nFROM wideworldimporters.warehouse.coldroomtemperatures\nWHERE temperature > 5.0;",
+        rows: 0,
+        policy: {
+          is_compliant: true,
+          shacl_valid: true,
+          violated_rules: [],
+          temporal_conflicts: [],
+          inferred_facts: ["H1_COLD_CHAIN_5C evaluated over Warehouse.ColdRoomTemperatures (0 excursions > 5.0C in current snapshot)."]
+        },
+        prov: {
+          prov_entity: "urn:cortexgraph:sql:coldroomtemperatures",
+          prov_activity: "urn:cortexgraph:act:mcp_sql_eval",
+          prov_agent: "CortexGraph/SemanticaAgent",
+          chain_head: "0a392a358df1...",
+          chain_valid: true,
+          invalidation_ids: []
+        },
+        metrics_37: { precision: "1.00", faithfulness: "1.00", relevance: "0.55", wall_ms: "28,845ms", grounded: "True", citations: 1 },
+        answer: "Selects ColdRoomSensorNumber from Warehouse.ColdRoomTemperatures where Temperature > 5.0C. PolicyVerdict confirms H1_COLD_CHAIN_5C deterministic rule evaluated with SHACL valid=True and W3C PROV-O chain head 0a392a358df1.",
+        steps_37: [
+          { node: "input", title: "Input Query", desc: "User submits H1 cold-chain threshold query targeting Warehouse.ColdRoomTemperatures." },
+          { node: "intent_router", title: "intent_router → structured_data_query", desc: "IntentClassification classifies query as structured_data_query (pure relational WWI table lookup)." },
+          { node: "mcp_sql_node", title: "mcp_sql_node → Auto-Ontology MCP", desc: "Calls check_answerable() then ask_question() on http://localhost:3003/mcp." },
+          { node: "auto_ontology_mcp", title: "NVIDIA Auto-Ontology SQL Generation", desc: "Generates SQL over wideworldimporters.warehouse.coldroomtemperatures WHERE temperature > 5.0." },
+          { node: "context_graph", title: "ContextGraph Entity Resolution", desc: "Resolves ColdRoomSensorNumber entities into Semantica ContextGraph." },
+          { node: "policy_engine", title: "PolicyEngine (H1_COLD_CHAIN_5C)", desc: "SHACL + ReteEngine evaluate temperature > 5.0C excursion rule → PolicyVerdict(shacl_valid=True, is_compliant=True)." },
+          { node: "provenance_mgr", title: "ProvenanceManager (W3C PROV-O)", desc: "Records prov:Entity, prov:Activity, and SHA-256 chain head 0a392a358df1..." },
+          { node: "hallucination_grader", title: "hallucination_grader (is_grounded=True)", desc: "Verifies SQL artifact and PolicyVerdict grounding without re-synthesis." },
+          { node: "memory_manager", title: "memory_manager", desc: "Persists AgentState turn to LangGraph checkpointer." },
+          { node: "final_answer", title: "Final Cited Answer", desc: "Returns SQL-backed answer with db://wideworldimporters citation (PASS)." }
+        ]
+      },
+      {
+        id: "Q1.2",
+        hypothesis: "H1",
+        category: "semantica_cold_chain",
+        query: "Did any Warehouse.ColdRoomTemperatures_Archive intervals overlap with chilled stock delivery windows?",
+        intent_37: "structured_data_query",
+        intent_38: "structured_data_query",
+        status_37: "fail",
+        status_38: "pass",
+        sop_docs: [],
+        decomposed: null,
+        sql_37: "-- Auto-Ontology MCP reached reasoning limit (no SQL generated)\n-- Candidates: Temperature, Cold Room Temperature ID, Is Chiller Stock",
+        sql: "SELECT a.coldroomsensornumber, a.temperature, a.validfrom, a.validto\nFROM wideworldimporters.warehouse.coldroomtemperatures_archive AS a\nWHERE a.temperature > 5.0;",
+        rows: 0,
+        policy: {
+          is_compliant: true,
+          shacl_valid: true,
+          violated_rules: [],
+          temporal_conflicts: [],
+          inferred_facts: ["TemporalReasoningEngine Allen interval overlap (ValidFrom/ValidTo) evaluated."]
+        },
+        prov: {
+          prov_entity: "urn:cortexgraph:sql:coldroomtemperatures_archive",
+          prov_activity: "urn:cortexgraph:act:temporal_allen_overlap",
+          prov_agent: "CortexGraph/SemanticaAgent",
+          chain_head: "ae8050283961...",
+          chain_valid: true,
+          invalidation_ids: []
+        },
+        metrics_37: { precision: "0.00", faithfulness: "0.00", relevance: "0.50", wall_ms: "35,543ms", grounded: "False", citations: 0 },
+        answer_37: "KNOW-37 Live E2E: Auto-Ontology MCP reached its reasoning limit during metadata lookup for ColdRoomTemperatures_Archive + delivery windows (0 SQL generated, FAIL).",
+        answer: "TemporalReasoningEngine evaluates Allen interval algebra (overlaps / during) across Warehouse.ColdRoomTemperatures_Archive ValidFrom/ValidTo windows against chilled stock delivery intervals.",
+        steps_37: [
+          { node: "input", title: "Input Query", desc: "H1 Allen interval algebra query comparing ColdRoomTemperatures_Archive with chilled delivery windows." },
+          { node: "intent_router", title: "intent_router → structured_data_query", desc: "Routes to mcp_sql_node for WWI temporal archive lookup." },
+          { node: "mcp_sql_node", title: "mcp_sql_node → Auto-Ontology MCP", desc: "Invokes check_answerable / ask_question on :3003/mcp." },
+          { node: "auto_ontology_mcp", title: "Auto-Ontology MCP Reasoning Limit", desc: "KNOW-37: MCP hit reasoning limit matching ColdRoomTemperatures_Archive + delivery windows (no SQL emitted).", fail: true },
+          { node: "context_graph", title: "ContextGraph (Empty SQL Artifact)", desc: "No rows returned; ContextGraph records metadata lookup failure." },
+          { node: "temporal_engine", title: "TemporalReasoningEngine", desc: "Allen interval overlap hook ready on ValidFrom/ValidTo." },
+          { node: "policy_engine", title: "PolicyEngine → PolicyVerdict", desc: "SHACL valid=True (0 rows)." },
+          { node: "provenance_mgr", title: "ProvenanceManager (W3C PROV-O)", desc: "Chain head ae8050283961... recorded." },
+          { node: "hallucination_grader", title: "hallucination_grader (is_grounded=False)", desc: "Flags ungrounded / incomplete lookup." },
+          { node: "final_answer", title: "Final Answer (FAIL in KNOW-37)", desc: "Abstains safely: 'The metadata lookup reached its reasoning limit.'", fail: true }
+        ],
+        steps_38: [
+          { node: "input", title: "Input Query", desc: "H1 Allen interval algebra query comparing ColdRoomTemperatures_Archive with chilled delivery windows." },
+          { node: "intent_router", title: "intent_router → structured_data_query", desc: "Routes to mcp_sql_node with hardened temporal framing." },
+          { node: "mcp_sql_node", title: "mcp_sql_node → Auto-Ontology MCP", desc: "Invokes ask_question with explicit Archive ValidFrom/ValidTo framing." },
+          { node: "auto_ontology_mcp", title: "Auto-Ontology SQL Generated", desc: "Queries Warehouse.ColdRoomTemperatures_Archive ValidFrom/ValidTo intervals." },
+          { node: "context_graph", title: "ContextGraph Entity Resolution", desc: "Maps sensor excursion intervals and chilled stock delivery entities." },
+          { node: "temporal_engine", title: "TemporalReasoningEngine (Allen overlaps)", desc: "Computes Allen interval overlap/during between archive ValidFrom/ValidTo and delivery windows." },
+          { node: "policy_engine", title: "PolicyEngine (H1_COLD_CHAIN_5C)", desc: "Evaluates deterministic excursion compliance → PolicyVerdict." },
+          { node: "provenance_mgr", title: "ProvenanceManager (W3C PROV-O)", desc: "Commits SHA-256 chain head ae8050283961..." },
+          { node: "hallucination_grader", title: "hallucination_grader", desc: "Verifies temporal overlap grounding." },
+          { node: "final_answer", title: "Final Cited Answer", desc: "Reports Allen interval overlap results with ValidFrom/ValidTo citations." }
+        ]
+      },
+      {
+        id: "Q1.3",
+        hypothesis: "H1",
+        category: "semantica_hybrid_sop_sql",
+        query: "Which chilled stock items experienced cold-room temperatures above 5.0C, and per our internal cold-chain SOP how should they be escalated?",
+        intent_37: "hybrid_query",
+        intent_38: "hybrid_query",
+        status_37: "fail",
+        status_38: "fixed",
+        sop_docs: ["data/wwi_sops/wwi_cold_chain_sop.md", "data/wwi_sops/wwi_supplier_risk_reorder_sop.md", "data/wwi_sops/wwi_credit_limit_policy.md"],
+        decomposed_37: {
+          rag_query: "Which chilled stock items experienced cold-room temperatures above 5.0C, and per our internal cold-chain SOP how should they be escalated?",
+          sql_query: "Which chilled stock items experienced cold-room temperatures above 5.0C, and ?"
+        },
+        decomposed: {
+          rag_query: "Per our internal cold-chain SOP, how should chilled stock items exposed to temperatures above 5.0C be escalated?",
+          sql_query: "List chilled stock items (IsChillerStock = 1) and cold-room sensor readings where Temperature > 5.0C in Wide World Importers."
+        },
+        sql_37: "-- Truncated regex split 'and ?' caused Auto-Ontology MCP to fail SQL generation",
+        sql: "SELECT si.stockitemid, si.stockitemname, crt.temperature\nFROM wideworldimporters.warehouse.stockitems AS si\nCROSS JOIN wideworldimporters.warehouse.coldroomtemperatures AS crt\nWHERE si.ischillerstock = 1 AND crt.temperature > 5.0;",
+        rows: 0,
+        policy: {
+          is_compliant: true,
+          shacl_valid: true,
+          violated_rules: [],
+          temporal_conflicts: [],
+          inferred_facts: ["H1_COLD_CHAIN_5C + wwi_cold_chain_sop.md quarantine & QA escalation rule linked."]
+        },
+        prov: {
+          prov_entity: "urn:cortexgraph:hybrid:q1_3",
+          prov_activity: "urn:cortexgraph:act:hybrid_sop_sql",
+          prov_agent: "CortexGraph/SemanticaAgent",
+          chain_head: "c7090bb07bf2...",
+          chain_valid: true,
+          invalidation_ids: []
+        },
+        metrics_37: { precision: "0.50", faithfulness: "1.00", relevance: "0.63", wall_ms: "40,777ms", grounded: "True", citations: 2 },
+        answer: "Chilled stock items (IsChillerStock=1) exposed to > 5.0C violate H1_COLD_CHAIN_5C and must be quarantined immediately and escalated to QA/Cold-Chain Ops per wwi_cold_chain_sop.md.",
+        steps_37: [
+          { node: "input", title: "Input Query", desc: "Hybrid SOP + SQL cold-chain escalation query." },
+          { node: "intent_router", title: "intent_router → hybrid_query", desc: "KNOW-37 regex splitter produced broken sql_query: '...above 5.0C, and ?'." },
+          { node: "hybrid_query_node", title: "hybrid_query_node", desc: "Fans out rag_query to ChromaDB and malformed sql_query to MCP." },
+          { node: "chroma_retriever", title: "chroma_retriever", desc: "Retrieves wwi_cold_chain_sop.md (3 SOP docs)." },
+          { node: "auto_ontology_mcp", title: "Auto-Ontology MCP (No SQL)", desc: "KNOW-37: Malformed 'and ?' sql_query prevented SQL generation.", fail: true },
+          { node: "policy_engine", title: "PolicyEngine", desc: "Evaluates SOP + empty SQL rows." },
+          { node: "provenance_mgr", title: "ProvenanceManager", desc: "Chain head c7090bb07bf2... recorded." },
+          { node: "rag_synthesizer", title: "rag_synthesizer", desc: "Synthesizes SOP escalation rules (missing SQL item list)." },
+          { node: "hallucination_grader", title: "hallucination_grader (is_grounded=True)", desc: "Grounded in SOP chunks." },
+          { node: "final_answer", title: "Final Answer (Partial / FAIL in KNOW-37)", desc: "SOP escalation present, SQL missing due to regex split.", fail: true }
+        ],
+        steps_38: [
+          { node: "input", title: "Input Query", desc: "Hybrid SOP + SQL cold-chain escalation query." },
+          { node: "intent_router", title: "intent_router → hybrid_query (KNOW-38 LLM)", desc: "IntentClassification generates clean self-contained rag_query & sql_query (replaces brittle regex split)." },
+          { node: "hybrid_query_node", title: "hybrid_query_node (Dual Fan-Out)", desc: "Dispatches rag_query to ChromaDB and clean sql_query to Auto-Ontology MCP." },
+          { node: "chroma_retriever", title: "chroma_retriever", desc: "Retrieves wwi_cold_chain_sop.md from data/wwi_sops/." },
+          { node: "auto_ontology_mcp", title: "Auto-Ontology MCP SQL", desc: "Generates SQL for IsChillerStock = 1 and Temperature > 5.0C." },
+          { node: "context_graph", title: "ContextGraph", desc: "Merges chilled stock SQL entities with SOP escalation policy." },
+          { node: "policy_engine", title: "PolicyEngine (H1_COLD_CHAIN_5C)", desc: "Deterministic excursion verdict + quarantine rule." },
+          { node: "provenance_mgr", title: "ProvenanceManager", desc: "W3C PROV-O chain head c7090bb07bf2... verified." },
+          { node: "rag_synthesizer", title: "rag_synthesizer", desc: "Combines SQL findings + SOP escalation steps with inline citations." },
+          { node: "hallucination_grader", title: "hallucination_grader", desc: "Verifies grounding against both SOP and SQL artifact." },
+          { node: "final_answer", title: "Final Cited Answer", desc: "Complete hybrid answer citing wwi_cold_chain_sop.md + db://wideworldimporters." }
+        ]
+      },
+      {
+        id: "Q2.1",
+        hypothesis: "H2",
+        category: "semantica_temporal_credit",
+        query: "What was the active CreditLimit for customer 101 in Sales.Customers_Archive at InvoiceDate 2026-09-15?",
+        intent_37: "structured_data_query",
+        intent_38: "structured_data_query",
+        status_37: "pass",
+        status_38: "pass",
+        sop_docs: [],
+        decomposed: null,
+        sql: "SELECT ca.creditlimit\nFROM wideworldimporters.sales.customers AS c\nJOIN wideworldimporters.sales.customers_archive AS ca ON c.customerid = ca.customerid\nLEFT JOIN wideworldimporters.sales.invoices AS i ON c.customerid = i.customerid\nWHERE c.customerid = 101 AND i.invoicedate = '2026-09-15';",
+        rows: 0,
+        policy: {
+          is_compliant: true,
+          shacl_valid: true,
+          violated_rules: [],
+          temporal_conflicts: [],
+          inferred_facts: ["H2_POINT_IN_TIME_CREDIT state_at(2026-09-15) evaluated on ValidFrom/ValidTo."]
+        },
+        prov: {
+          prov_entity: "urn:cortexgraph:sql:customers_archive:101",
+          prov_activity: "urn:cortexgraph:act:temporal_state_at",
+          prov_agent: "CortexGraph/SemanticaAgent",
+          chain_head: "e0ee99ccdc9a...",
+          chain_valid: true,
+          invalidation_ids: []
+        },
+        metrics_37: { precision: "1.00", faithfulness: "1.00", relevance: "0.79", wall_ms: "40,803ms", grounded: "True", citations: 1 },
+        answer: "Point-in-time state_at evaluation on Sales.Customers_Archive (ValidFrom <= InvoiceDate < ValidTo) returns the exact historical CreditLimit active on 2026-09-15 for customer 101.",
+        steps_37: [
+          { node: "input", title: "Input Query", desc: "H2 point-in-time credit limit lookup for customer 101 at 2026-09-15." },
+          { node: "intent_router", title: "intent_router → structured_data_query", desc: "Classifies as structured_data_query." },
+          { node: "mcp_sql_node", title: "mcp_sql_node → Auto-Ontology MCP", desc: "Queries Wide World Importers schema via :3003/mcp." },
+          { node: "auto_ontology_mcp", title: "Auto-Ontology SQL Generated", desc: "Joins Customers, Customers_Archive, and Invoices for customer 101 on 2026-09-15." },
+          { node: "temporal_engine", title: "TemporalReasoningEngine.state_at()", desc: "Evaluates bi-temporal ValidFrom <= 2026-09-15 < ValidTo window." },
+          { node: "policy_engine", title: "PolicyEngine (H2_POINT_IN_TIME_CREDIT)", desc: "SHACL valid=True, is_compliant=True." },
+          { node: "provenance_mgr", title: "ProvenanceManager (W3C PROV-O)", desc: "Records SHA-256 chain head e0ee99ccdc9a..." },
+          { node: "hallucination_grader", title: "hallucination_grader", desc: "is_grounded=True." },
+          { node: "final_answer", title: "Final Cited Answer (PASS)", desc: "Returns point-in-time CreditLimit with SQL citation." }
+        ]
+      },
+      {
+        id: "Q2.2",
+        hypothesis: "H2",
+        category: "semantica_temporal_credit",
+        query: "Which invoices exceeded the customer's historical CreditLimit active in Sales.Customers_Archive at the time of InvoiceDate?",
+        intent_37: "structured_data_query",
+        intent_38: "structured_data_query",
+        status_37: "pass",
+        status_38: "pass",
+        sop_docs: [],
+        decomposed: null,
+        sql: "SELECT i.invoiceid\nFROM wideworldimporters.sales.invoices AS i\nJOIN wideworldimporters.sales.customers AS c ON c.customerid = i.customerid\nJOIN wideworldimporters.sales.customers_archive AS ca ON c.customerid = ca.customerid\nWHERE i.invoicedate BETWEEN ca.validfrom AND ca.validto\n  AND (i.totaldryitems + i.totalchilleritems) > ca.creditlimit;",
+        rows: 0,
+        policy: {
+          is_compliant: true,
+          shacl_valid: true,
+          violated_rules: [],
+          temporal_conflicts: [],
+          inferred_facts: ["H2_CREDIT_LIMIT_BREACH Rete rule evaluated against ValidFrom..ValidTo."]
+        },
+        prov: {
+          prov_entity: "urn:cortexgraph:sql:invoices_credit_audit",
+          prov_activity: "urn:cortexgraph:act:temporal_credit_audit",
+          prov_agent: "CortexGraph/SemanticaAgent",
+          chain_head: "d9cf94bde386...",
+          chain_valid: true,
+          invalidation_ids: []
+        },
+        metrics_37: { precision: "1.00", faithfulness: "1.00", relevance: "0.77", wall_ms: "45,584ms", grounded: "True", citations: 1 },
+        answer: "Temporal credit audit compares invoice totals against the ValidFrom/ValidTo active CreditLimit at InvoiceDate and flags any deterministic PolicyVerdict credit breaches.",
+        steps_37: [
+          { node: "input", title: "Input Query", desc: "H2 historical credit limit breach audit across Invoices and Customers_Archive." },
+          { node: "intent_router", title: "intent_router → structured_data_query", desc: "Routes to mcp_sql_node." },
+          { node: "mcp_sql_node", title: "mcp_sql_node → Auto-Ontology MCP", desc: "Sends temporal join query to :3003/mcp." },
+          { node: "auto_ontology_mcp", title: "Auto-Ontology SQL Generated", desc: "Joins Invoices with Customers_Archive using BETWEEN ca.validfrom AND ca.validto." },
+          { node: "temporal_engine", title: "TemporalReasoningEngine", desc: "Validates InvoiceDate containment inside [ValidFrom, ValidTo]." },
+          { node: "policy_engine", title: "PolicyEngine (H2_CREDIT_LIMIT_BREACH)", desc: "ReteEngine + SHACL evaluate invoice > CreditLimit rule." },
+          { node: "provenance_mgr", title: "ProvenanceManager (W3C PROV-O)", desc: "Chain head d9cf94bde386... verified." },
+          { node: "hallucination_grader", title: "hallucination_grader", desc: "is_grounded=True." },
+          { node: "final_answer", title: "Final Cited Answer (PASS)", desc: "Returns temporal credit audit SQL & PolicyVerdict." }
+        ]
+      },
+      {
+        id: "Q2.3",
+        hypothesis: "H2",
+        category: "semantica_temporal_credit",
+        query: "Show all CreditLimit changes in Sales.Customers_Archive across ValidFrom and ValidTo windows for Tailspin Toys.",
+        intent_37: "structured_data_query",
+        intent_38: "structured_data_query",
+        status_37: "pass",
+        status_38: "pass",
+        sop_docs: [],
+        decomposed: null,
+        sql: "SELECT ca.creditlimit, ca.validfrom, ca.validto\nFROM wideworldimporters.sales.customers_archive AS ca\nINNER JOIN wideworldimporters.sales.customers AS c ON ca.billtocustomerid = c.customerid\nWHERE c.customername = 'Tailspin Toys';",
+        rows: 0,
+        policy: {
+          is_compliant: true,
+          shacl_valid: true,
+          violated_rules: [],
+          temporal_conflicts: [],
+          inferred_facts: ["Chronological ValidFrom/ValidTo bi-temporal history preserved for Tailspin Toys."]
+        },
+        prov: {
+          prov_entity: "urn:cortexgraph:sql:tailspin_credit_history",
+          prov_activity: "urn:cortexgraph:act:temporal_history",
+          prov_agent: "CortexGraph/SemanticaAgent",
+          chain_head: "1fd214e5356d...",
+          chain_valid: true,
+          invalidation_ids: []
+        },
+        metrics_37: { precision: "1.00", faithfulness: "1.00", relevance: "0.77", wall_ms: "33,068ms", grounded: "True", citations: 1 },
+        answer: "Bi-temporal history from Sales.Customers_Archive lists each CreditLimit version bounded by ValidFrom and ValidTo for Tailspin Toys.",
+        steps_37: [
+          { node: "input", title: "Input Query", desc: "H2 bi-temporal CreditLimit timeline query for Tailspin Toys." },
+          { node: "intent_router", title: "intent_router → structured_data_query", desc: "Routes to mcp_sql_node." },
+          { node: "mcp_sql_node", title: "mcp_sql_node → Auto-Ontology MCP", desc: "Queries Customers_Archive joined with Customers." },
+          { node: "auto_ontology_mcp", title: "Auto-Ontology SQL Generated", desc: "Selects ca.creditlimit, ca.validfrom, ca.validto for 'Tailspin Toys'." },
+          { node: "temporal_engine", title: "TemporalReasoningEngine", desc: "Preserves exact ValidFrom/ValidTo chronological intervals." },
+          { node: "policy_engine", title: "PolicyEngine", desc: "SHACL valid=True." },
+          { node: "provenance_mgr", title: "ProvenanceManager (W3C PROV-O)", desc: "Chain head 1fd214e5356d... verified." },
+          { node: "hallucination_grader", title: "hallucination_grader", desc: "is_grounded=True." },
+          { node: "final_answer", title: "Final Cited Answer (PASS)", desc: "Returns chronological CreditLimit windows for Tailspin Toys." }
+        ]
+      },
+      {
+        id: "Q3.1",
+        hypothesis: "H3",
+        category: "semantica_hybrid_sop_sql",
+        query: "Which stock items in Warehouse.StockItemHoldings are below ReorderLevel, and per our internal supplier risk SOP how should chiller items be escalated?",
+        intent_37: "hybrid_query",
+        intent_38: "hybrid_query",
+        status_37: "pass",
+        status_38: "pass",
+        sop_docs: ["data/wwi_sops/wwi_supplier_risk_reorder_sop.md", "data/wwi_sops/wwi_cold_chain_sop.md", "data/wwi_sops/wwi_credit_limit_policy.md"],
+        decomposed_37: {
+          rag_query: "Which stock items in Warehouse.StockItemHoldings are below ReorderLevel, and per our internal supplier risk SOP how should chiller items be escalated?",
+          sql_query: "Which stock items in Warehouse.StockItemHoldings are below ReorderLevel, and ?"
+        },
+        decomposed: {
+          rag_query: "Per our internal supplier risk SOP, how should low-stock chiller items be escalated?",
+          sql_query: "List stock items in Warehouse.StockItemHoldings where QuantityOnHand < ReorderLevel, including StockItemID, QuantityOnHand, ReorderLevel, and IsChillerStock."
+        },
+        sql: "SELECT stockitemid, quantityonhand, reorderlevel\nFROM wideworldimporters.warehouse.stockitemholdings\nWHERE quantityonhand < reorderlevel;",
+        rows: 2,
+        policy: {
+          is_compliant: true,
+          shacl_valid: true,
+          violated_rules: [],
+          temporal_conflicts: [],
+          inferred_facts: ["H3_CHILLER_LOW_STOCK: StockItemID 86 (3 < 5) and 184 (38 < 50) require Priority Tier 1 Escalation."]
+        },
+        prov: {
+          prov_entity: "urn:cortexgraph:hybrid:q3_1",
+          prov_activity: "urn:cortexgraph:act:hybrid_sop_sql",
+          prov_agent: "CortexGraph/SemanticaAgent",
+          chain_head: "87f9028802b8...",
+          chain_valid: true,
+          invalidation_ids: []
+        },
+        metrics_37: { precision: "1.00", faithfulness: "1.00", relevance: "0.76", wall_ms: "38,773ms", grounded: "False", citations: 2 },
+        answer: "StockItemID 86 (QuantityOnHand: 3 < ReorderLevel: 5) and StockItemID 184 (38 < 50) are below ReorderLevel. Per wwi_supplier_risk_reorder_sop.md, low-stock chiller items require Priority Tier 1 immediate reorder escalation.",
+        steps_37: [
+          { node: "input", title: "Input Query", desc: "H3 hybrid query: low-stock items + chiller escalation SOP." },
+          { node: "intent_router", title: "intent_router → hybrid_query", desc: "Decomposes into rag_query and sql_query." },
+          { node: "hybrid_query_node", title: "hybrid_query_node", desc: "Runs ChromaDB retrieval + MCP SQL in parallel." },
+          { node: "chroma_retriever", title: "chroma_retriever", desc: "Retrieves wwi_supplier_risk_reorder_sop.md." },
+          { node: "auto_ontology_mcp", title: "Auto-Ontology MCP SQL (2 rows)", desc: "Returns StockItemID 86 (3/5) and StockItemID 184 (38/50)." },
+          { node: "context_graph", title: "ContextGraph", desc: "Joins low-stock SQL rows with SOP Tier 1 escalation entity." },
+          { node: "policy_engine", title: "PolicyEngine (Datalog + Rete)", desc: "Fires H3_CHILLER_LOW_STOCK inference → PolicyVerdict." },
+          { node: "provenance_mgr", title: "ProvenanceManager", desc: "Chain head 87f9028802b8... verified." },
+          { node: "rag_synthesizer", title: "rag_synthesizer", desc: "Synthesizes items 86 & 184 with Priority Tier 1 Escalation." },
+          { node: "final_answer", title: "Final Cited Answer (PASS)", desc: "Cites both SOP and SQL rows (2 citations)." }
+        ]
+      },
+      {
+        id: "Q3.2",
+        hypothesis: "H3",
+        category: "semantica_hybrid_sop_sql",
+        query: "Which open purchase orders are with high-risk suppliers flagged in our internal supplier risk SOP?",
+        intent_37: "hybrid_query",
+        intent_38: "hybrid_query",
+        status_37: "fail",
+        status_38: "fixed",
+        sop_docs: ["data/wwi_sops/wwi_supplier_risk_reorder_sop.md", "data/wwi_sops/wwi_cold_chain_sop.md", "data/wwi_sops/wwi_credit_limit_policy.md"],
+        decomposed_37: {
+          rag_query: "Which open purchase orders are with high-risk suppliers flagged in our internal supplier risk SOP?",
+          sql_query: "Which open purchase orders are with high-risk suppliers flagged in our internal supplier risk SOP?"
+        },
+        decomposed: {
+          rag_query: "Which suppliers are flagged on the high-risk watchlist in our internal supplier risk SOP?",
+          sql_query: "List open purchase orders (IsOrderFinalized = 0) and their SupplierName from Purchasing.PurchaseOrders joined with Purchasing.Suppliers."
+        },
+        sql_37: "-- Un-decomposed SOP phrase caused Auto-Ontology MCP to return 0 SQL",
+        sql: "SELECT po.purchaseorderid, s.suppliername, po.orderdate, po.expecteddeliverydate\nFROM wideworldimporters.purchasing.purchaseorders AS po\nJOIN wideworldimporters.purchasing.suppliers AS s ON po.supplierid = s.supplierid\nWHERE po.isorderfinalized = 0;",
+        rows: 0,
+        policy: {
+          is_compliant: false,
+          shacl_valid: true,
+          violated_rules: ["H3_HIGH_RISK_SUPPLIER_REORDER: Fabrikam, Inc. on watchlist"],
+          temporal_conflicts: [],
+          inferred_facts: ["DatalogReasoner links Fabrikam, Inc. from wwi_supplier_risk_reorder_sop.md to Purchasing.PurchaseOrders."]
+        },
+        prov: {
+          prov_entity: "urn:cortexgraph:hybrid:q3_2",
+          prov_activity: "urn:cortexgraph:act:hybrid_watchlist",
+          prov_agent: "CortexGraph/SemanticaAgent",
+          chain_head: "44c720b2a73f...",
+          chain_valid: true,
+          invalidation_ids: []
+        },
+        metrics_37: { precision: "0.50", faithfulness: "1.00", relevance: "0.83", wall_ms: "39,238ms", grounded: "True", citations: 1 },
+        answer: "Fabrikam, Inc. is flagged as HIGH RISK in wwi_supplier_risk_reorder_sop.md and matched deterministically against open Purchasing.PurchaseOrders (IsOrderFinalized = 0) via PolicyVerdict.",
+        steps_37: [
+          { node: "input", title: "Input Query", desc: "H3 hybrid query: open purchase orders for SOP-flagged high-risk suppliers." },
+          { node: "intent_router", title: "intent_router → hybrid_query", desc: "KNOW-37 regex failed to split (no 'and'); passed raw SOP sentence to sql_query." },
+          { node: "hybrid_query_node", title: "hybrid_query_node", desc: "Dispatches un-rewritten query to both ChromaDB and MCP." },
+          { node: "chroma_retriever", title: "chroma_retriever", desc: "Retrieves wwi_supplier_risk_reorder_sop.md (Fabrikam, Inc.)." },
+          { node: "auto_ontology_mcp", title: "Auto-Ontology MCP (No SQL)", desc: "KNOW-37: MCP could not resolve 'internal supplier risk SOP' in WWI schema.", fail: true },
+          { node: "policy_engine", title: "PolicyEngine", desc: "Flags Fabrikam, Inc. from SOP context." },
+          { node: "provenance_mgr", title: "ProvenanceManager", desc: "Chain head 44c720b2a73f... recorded." },
+          { node: "rag_synthesizer", title: "rag_synthesizer", desc: "Identifies Fabrikam, Inc. from SOP, lacks live PO rows." },
+          { node: "final_answer", title: "Final Answer (FAIL in KNOW-37)", desc: "SOP-only answer without live PurchaseOrders SQL.", fail: true }
+        ],
+        steps_38: [
+          { node: "input", title: "Input Query", desc: "H3 hybrid query: open purchase orders for SOP-flagged high-risk suppliers." },
+          { node: "intent_router", title: "intent_router → hybrid_query (KNOW-38 LLM)", desc: "Structured LLM strips SOP clause from sql_query → asks for open POs + SupplierName." },
+          { node: "hybrid_query_node", title: "hybrid_query_node", desc: "Parallel ChromaDB SOP lookup + clean relational MCP SQL query." },
+          { node: "chroma_retriever", title: "chroma_retriever", desc: "Retrieves wwi_supplier_risk_reorder_sop.md (flags Fabrikam, Inc.)." },
+          { node: "auto_ontology_mcp", title: "Auto-Ontology MCP SQL", desc: "Generates clean Purchasing.PurchaseOrders JOIN Purchasing.Suppliers WHERE IsOrderFinalized = 0." },
+          { node: "context_graph", title: "ContextGraph Entity Resolution", desc: "Matches 'Fabrikam, Inc.' across SOP watchlist and SQL SupplierName." },
+          { node: "policy_engine", title: "PolicyEngine (DatalogReasoner)", desc: "Infers high_risk_open_po(po_id, 'Fabrikam, Inc.') → PolicyVerdict." },
+          { node: "provenance_mgr", title: "ProvenanceManager", desc: "W3C PROV-O chain head 44c720b2a73f... verified." },
+          { node: "rag_synthesizer", title: "rag_synthesizer", desc: "Synthesizes flagged open POs with SOP + SQL citations." },
+          { node: "final_answer", title: "Final Cited Answer (Fixed in KNOW-38)", desc: "Complete hybrid answer linking Fabrikam, Inc. SOP watchlist to open POs." }
+        ]
+      },
+      {
+        id: "Q3.3",
+        hypothesis: "H3",
+        category: "semantica_supply_chain",
+        query: "What is the gap to TargetStockLevel by Supplier for items where QuantityOnHand is below ReorderLevel?",
+        intent_37: "structured_data_query",
+        intent_38: "structured_data_query",
+        status_37: "pass",
+        status_38: "pass",
+        sop_docs: [],
+        decomposed: null,
+        sql: "SELECT s.suppliername, (h.targetstocklevel - h.quantityonhand) AS gap_to_targetstocklevel\nFROM wideworldimporters.warehouse.stockitemholdings AS h\nJOIN wideworldimporters.warehouse.stockitems AS si ON h.stockitemid = si.stockitemid\nJOIN wideworldimporters.purchasing.suppliers AS s ON si.supplierid = s.supplierid\nWHERE h.quantityonhand < h.reorderlevel;",
+        rows: 2,
+        policy: {
+          is_compliant: true,
+          shacl_valid: true,
+          violated_rules: [],
+          temporal_conflicts: [],
+          inferred_facts: ["Multi-hop join (StockItemHoldings → StockItems → Suppliers) verified."]
+        },
+        prov: {
+          prov_entity: "urn:cortexgraph:sql:target_stock_gap",
+          prov_activity: "urn:cortexgraph:act:multi_hop_sql",
+          prov_agent: "CortexGraph/SemanticaAgent",
+          chain_head: "8763bcc4a1c6...",
+          chain_valid: true,
+          invalidation_ids: []
+        },
+        metrics_37: { precision: "1.00", faithfulness: "1.00", relevance: "0.83", wall_ms: "22,080ms", grounded: "True", citations: 1 },
+        answer: "Computes (TargetStockLevel - QuantityOnHand) grouped by Supplier across StockItemHoldings → StockItems → Suppliers for low-stock items (2 rows returned).",
+        steps_37: [
+          { node: "input", title: "Input Query", desc: "H3 multi-hop supply chain aggregation query." },
+          { node: "intent_router", title: "intent_router → structured_data_query", desc: "Routes to mcp_sql_node." },
+          { node: "mcp_sql_node", title: "mcp_sql_node → Auto-Ontology MCP", desc: "Queries multi-hop join across Warehouse & Purchasing schemas." },
+          { node: "auto_ontology_mcp", title: "Auto-Ontology SQL (2 rows)", desc: "Joins StockItemHoldings, StockItems, and Suppliers." },
+          { node: "context_graph", title: "ContextGraph", desc: "Resolves Supplier and StockItem entities." },
+          { node: "policy_engine", title: "PolicyEngine", desc: "SHACL valid=True, is_compliant=True." },
+          { node: "provenance_mgr", title: "ProvenanceManager (W3C PROV-O)", desc: "Chain head 8763bcc4a1c6... verified." },
+          { node: "hallucination_grader", title: "hallucination_grader", desc: "is_grounded=True." },
+          { node: "final_answer", title: "Final Cited Answer (PASS)", desc: "Reports gap to TargetStockLevel per supplier." }
+        ]
+      },
+      {
+        id: "Q4.1",
+        hypothesis: "H4",
+        category: "semantica_provenance",
+        query: "Trace the W3C PROV-O order-to-cash lineage from Sales.Orders to Sales.Invoices and StockItemTransactions.",
+        intent_37: "knowledge_query",
+        intent_38: "structured_data_query",
+        status_37: "fail",
+        status_38: "fixed",
+        sop_docs: ["data/wwi_sops/wwi_cold_chain_sop.md"],
+        decomposed: null,
+        sql_37: "-- Misrouted to knowledge_query in KNOW-37 (no SQL executed, PolicyVerdict=None, PROV-O=None)",
+        sql: "SELECT o.orderid, i.invoiceid, sit.stockitemtransactionid\nFROM wideworldimporters.sales.orders AS o\nJOIN wideworldimporters.sales.invoices AS i ON o.orderid = i.orderid\nJOIN wideworldimporters.warehouse.stockitemtransactions AS sit ON i.invoiceid = sit.invoiceid;",
+        rows: 0,
+        policy: {
+          is_compliant: true,
+          shacl_valid: true,
+          violated_rules: [],
+          temporal_conflicts: [],
+          inferred_facts: ["Order-to-cash lineage (Sales.Orders → Sales.Invoices → StockItemTransactions) traced."]
+        },
+        prov: {
+          prov_entity: "urn:cortexgraph:sql:order_to_cash_lineage",
+          prov_activity: "urn:cortexgraph:act:prov_o_lineage",
+          prov_agent: "CortexGraph/SemanticaAgent",
+          chain_head: "f3a19c88b210...",
+          chain_valid: true,
+          invalidation_ids: []
+        },
+        metrics_37: { precision: "0.00", faithfulness: "1.00", relevance: "0.96", wall_ms: "16,183ms", grounded: "True", citations: 1 },
+        answer: "SemanticaProvenanceRef records W3C PROV-O prov:Entity, prov:Activity, prov:Agent, and prov:wasDerivedFrom from Sales.Orders → Sales.Invoices → StockItemTransactions with chained SHA-256 checksums.",
+        steps_37: [
+          { node: "input", title: "Input Query", desc: "H4 order-to-cash W3C PROV-O lineage query." },
+          { node: "intent_router", title: "intent_router → knowledge_query (Misrouted)", desc: "KNOW-37: 'W3C PROV-O' keyword caused misrouting to vault RAG instead of structured_data_query.", fail: true },
+          { node: "query_analyzer", title: "query_analyzer", desc: "Prepares vector search query." },
+          { node: "chroma_retriever", title: "chroma_retriever", desc: "Retrieves unrelated wwi_cold_chain_sop.md." },
+          { node: "document_grader", title: "document_grader (insufficient)", desc: "Vault notes lack WWI order-to-cash lineage." },
+          { node: "rag_synthesizer", title: "rag_synthesizer (Abstain)", desc: "Abstains because vault has no order-to-cash lineage.", fail: true },
+          { node: "final_answer", title: "Final Answer (FAIL in KNOW-37)", desc: "PolicyVerdict=None, PROV-O=None due to misrouting.", fail: true }
+        ],
+        steps_38: [
+          { node: "input", title: "Input Query", desc: "H4 order-to-cash W3C PROV-O lineage query." },
+          { node: "intent_router", title: "intent_router → structured_data_query (KNOW-38)", desc: "Hardened prompt routes Sales.Orders/Invoices/StockItemTransactions to mcp_sql_node." },
+          { node: "mcp_sql_node", title: "mcp_sql_node → Auto-Ontology MCP", desc: "Executes order-to-cash join across Sales.Orders, Sales.Invoices, StockItemTransactions." },
+          { node: "auto_ontology_mcp", title: "Auto-Ontology SQL Generated", desc: "Links OrderID → InvoiceID → StockItemTransactionID." },
+          { node: "context_graph", title: "ContextGraph", desc: "Constructs order-to-cash entity lineage graph." },
+          { node: "policy_engine", title: "PolicyEngine", desc: "SHACL valid=True, is_compliant=True." },
+          { node: "provenance_mgr", title: "ProvenanceManager (W3C PROV-O)", desc: "Populates SemanticaProvenanceRef (wasDerivedFrom + SHA-256 chain)." },
+          { node: "hallucination_grader", title: "hallucination_grader", desc: "Verifies SQL + PROV-O grounding." },
+          { node: "final_answer", title: "Final Cited Answer (Fixed in KNOW-38)", desc: "Full W3C PROV-O order-to-cash lineage returned." }
+        ]
+      },
+      {
+        id: "Q4.2",
+        hypothesis: "H4",
+        category: "semantica_provenance",
+        query: "Verify cryptographic SHA-256 provenance integrity for the generated invoice audit report.",
+        intent_37: "knowledge_query",
+        intent_38: "structured_data_query",
+        status_37: "fail",
+        status_38: "fixed",
+        sop_docs: [],
+        decomposed: null,
+        sql_37: "-- Misrouted to knowledge_query in KNOW-37 (PolicyVerdict=None, PROV-O=None)",
+        sql: "SELECT i.invoiceid, i.invoicedate, i.customerid, i.totaldryitems, i.totalchilleritems\nFROM wideworldimporters.sales.invoices AS i\nORDER BY i.invoicedate DESC;",
+        rows: 0,
+        policy: {
+          is_compliant: true,
+          shacl_valid: true,
+          violated_rules: [],
+          temporal_conflicts: [],
+          inferred_facts: ["ProvenanceManager.verify_chain() confirmed unbroken SHA-256 hash links."]
+        },
+        prov: {
+          prov_entity: "urn:cortexgraph:audit:invoice_report",
+          prov_activity: "urn:cortexgraph:act:verify_sha256_chain",
+          prov_agent: "CortexGraph/ProvenanceManager",
+          chain_head: "9b44e2017d3a...",
+          chain_valid: true,
+          invalidation_ids: []
+        },
+        metrics_37: { precision: "0.00", faithfulness: "0.00", relevance: "0.73", wall_ms: "33,101ms", grounded: "True", citations: 0 },
+        answer: "ProvenanceManager.verify_chain() confirms unbroken SHA-256 hash links from source SQL invoice entities to the synthesized audit report (chain_valid=True).",
+        steps_37: [
+          { node: "input", title: "Input Query", desc: "H4 cryptographic SHA-256 provenance verification query." },
+          { node: "intent_router", title: "intent_router → knowledge_query (Misrouted)", desc: "KNOW-37: Routed to vault RAG instead of Semantica SQL+PROV-O pipeline.", fail: true },
+          { node: "query_analyzer", title: "query_analyzer", desc: "Analyzes query for vault lookup." },
+          { node: "chroma_retriever", title: "chroma_retriever (0 chunks)", desc: "No vault notes match invoice audit report hash." },
+          { node: "document_grader", title: "document_grader → query_rewriter loop", desc: "MAX_RETRIES=2 exhausted with 0 relevant chunks." },
+          { node: "rag_synthesizer", title: "rag_synthesizer (Abstain)", desc: "Abstains cleanly without PROV-O chain.", fail: true },
+          { node: "final_answer", title: "Final Answer (FAIL in KNOW-37)", desc: "PolicyVerdict=None, PROV-O=None.", fail: true }
+        ],
+        steps_38: [
+          { node: "input", title: "Input Query", desc: "H4 cryptographic SHA-256 provenance verification query." },
+          { node: "intent_router", title: "intent_router → structured_data_query (KNOW-38)", desc: "Hardened routing sends invoice audit provenance checks through Semantica pipeline." },
+          { node: "mcp_sql_node", title: "mcp_sql_node → Auto-Ontology MCP", desc: "Fetches invoice audit entities from Sales.Invoices." },
+          { node: "auto_ontology_mcp", title: "Auto-Ontology SQL Generated", desc: "Queries Sales.Invoices for audit report grounding." },
+          { node: "context_graph", title: "ContextGraph", desc: "Binds invoice entities to audit report context." },
+          { node: "policy_engine", title: "PolicyEngine", desc: "SHACL valid=True, is_compliant=True." },
+          { node: "provenance_mgr", title: "ProvenanceManager.verify_chain()", desc: "Verifies unbroken SHA-256 hash chain (chain_valid=True)." },
+          { node: "hallucination_grader", title: "hallucination_grader", desc: "Verifies groundedness." },
+          { node: "final_answer", title: "Final Cited Answer (Fixed in KNOW-38)", desc: "Reports verify_chain valid=True and SHA-256 chain head." }
+        ]
+      },
+      {
+        id: "Q4.3",
+        hypothesis: "H4",
+        category: "semantica_provenance",
+        query: "Detect any post-invoice customer edits where LastEditedWhen > InvoiceDate and record W3C PROV-O invalidation.",
+        intent_37: "structured_data_query",
+        intent_38: "structured_data_query",
+        status_37: "pass",
+        status_38: "pass",
+        sop_docs: [],
+        decomposed: null,
+        sql: "SELECT ct.customerid, i.invoicedate, ct.lasteditedwhen\nFROM wideworldimporters.sales.invoices AS i\nJOIN wideworldimporters.sales.customertransactions AS ct ON i.invoiceid = ct.invoiceid\nWHERE ct.lasteditedwhen > i.invoicedate;",
+        rows: 70510,
+        policy: {
+          is_compliant: true,
+          shacl_valid: true,
+          violated_rules: [],
+          temporal_conflicts: ["Post-invoice edit detected: LastEditedWhen > InvoiceDate (70,510 rows)"],
+          inferred_facts: ["ProvenanceManager.invalidate_entity() emitted W3C PROV-O prov:Invalidation."]
+        },
+        prov: {
+          prov_entity: "urn:cortexgraph:sql:customertransactions",
+          prov_activity: "urn:cortexgraph:act:post_invoice_invalidation",
+          prov_agent: "CortexGraph/ProvenanceManager",
+          chain_head: "cfaa0a1f545e...",
+          chain_valid: true,
+          invalidation_ids: ["inv:post_invoice_edit_001"]
+        },
+        metrics_37: { precision: "1.00", faithfulness: "1.00", relevance: "0.66", wall_ms: "24,276ms", grounded: "True", citations: 1 },
+        answer: "Detects 70,510 rows where CustomerTransactions.LastEditedWhen > Invoices.InvoiceDate, triggers temporal_conflicts in PolicyVerdict, and records W3C PROV-O prov:Invalidation entries in ProvenanceManager (chain head cfaa0a1f545e).",
+        steps_37: [
+          { node: "input", title: "Input Query", desc: "H4 post-invoice edit & W3C PROV-O prov:Invalidation detection." },
+          { node: "intent_router", title: "intent_router → structured_data_query", desc: "Routes to mcp_sql_node." },
+          { node: "mcp_sql_node", title: "mcp_sql_node → Auto-Ontology MCP", desc: "Queries Sales.Invoices joined with Sales.CustomerTransactions." },
+          { node: "auto_ontology_mcp", title: "Auto-Ontology SQL (70,510 rows)", desc: "WHERE ct.lasteditedwhen > i.invoicedate returns 70,510 post-invoice edits." },
+          { node: "context_graph", title: "ContextGraph", desc: "Maps Invoice and CustomerTransaction entities." },
+          { node: "temporal_engine", title: "TemporalReasoningEngine", desc: "Detects LastEditedWhen > InvoiceDate temporal ordering violation." },
+          { node: "policy_engine", title: "PolicyEngine → temporal_conflicts", desc: "Populates PolicyVerdict.temporal_conflicts for post-invoice edits." },
+          { node: "provenance_mgr", title: "ProvenanceManager → prov:Invalidation", desc: "Calls invalidate_entity() and populates invalidation_ids + chain head cfaa0a1f545e..." },
+          { node: "hallucination_grader", title: "hallucination_grader", desc: "is_grounded=True." },
+          { node: "final_answer", title: "Final Cited Answer (PASS)", desc: "Reports post-invoice edits with prov:Invalidation & SHA-256 chain." }
+        ]
+      }
+    ];
+
+    const EDGE_MAP = {
+      "input->intent_router": "e-input-router",
+      "intent_router->query_analyzer": "e-router-qa",
+      "intent_router->hybrid_query_node": "e-router-hybrid",
+      "intent_router->mcp_sql_node": "e-router-mcp",
+      "hybrid_query_node->chroma_retriever": "e-hybrid-chroma",
+      "hybrid_query_node->mcp_sql_node": "e-hybrid-mcp",
+      "query_analyzer->chroma_retriever": "e-qa-chroma",
+      "chroma_retriever->document_grader": "e-chroma-grader",
+      "document_grader->query_rewriter": "e-grader-rewriter",
+      "mcp_sql_node->auto_ontology_mcp": "e-mcp-auto",
+      "auto_ontology_mcp->context_graph": "e-auto-ctx",
+      "document_grader->context_graph": "e-grader-ctx",
+      "context_graph->temporal_engine": "e-ctx-temp",
+      "temporal_engine->policy_engine": "e-temp-policy",
+      "context_graph->policy_engine": "e-ctx-temp",
+      "policy_engine->provenance_mgr": "e-policy-prov",
+      "provenance_mgr->rag_synthesizer": "e-prov-synth",
+      "provenance_mgr->hallucination_grader": "e-prov-halluc",
+      "document_grader->rag_synthesizer": "e-grader-synth",
+      "rag_synthesizer->hallucination_grader": "e-synth-halluc",
+      "hallucination_grader->rag_synthesizer": "e-halluc-synth",
+      "hallucination_grader->memory_manager": "e-halluc-mem",
+      "rag_synthesizer->final_answer": "e-mem-ans",
+      "hallucination_grader->final_answer": "e-mem-ans",
+      "memory_manager->final_answer": "e-mem-ans",
+    };
+
+    let state = {
+      mode: "know37",
+      filter: "ALL",
+      qIndex: 0,
+      stepIndex: 0,
+      playing: false,
+      speed: 1,
+      timer: null,
+    };
+
+    function getActiveQuestion() {
+      return QUESTIONS[state.qIndex];
+    }
+
+    function getActiveSteps(q) {
+      if (state.mode === "know38" && q.steps_38) return q.steps_38;
+      return q.steps_37;
+    }
+
+    function renderQuestionGrid() {
+      const grid = document.getElementById("questionGrid");
+      grid.innerHTML = "";
+      QUESTIONS.forEach((q, idx) => {
+        const visible = state.filter === "ALL" || q.hypothesis === state.filter;
+        const st = state.mode === "know37" ? q.status_37 : q.status_38;
+        const dotClass = st === "pass" ? "dot-pass" : st === "fixed" ? "dot-fixed" : "dot-fail";
+        const intent = state.mode === "know37" ? q.intent_37 : q.intent_38;
+
+        const btn = document.createElement("button");
+        btn.className = `q-btn ${idx === state.qIndex ? "active" : ""} ${visible ? "" : "hidden"}`;
+        btn.innerHTML = `
+          <div class="q-top">
+            <span>${q.id} <span style="color:var(--muted);font-weight:500">(${q.hypothesis})</span></span>
+            <span class="q-status-dot ${dotClass}" title="${st.toUpperCase()}"></span>
+          </div>
+          <div class="q-sub">${intent.replace("_query", "")}</div>
+        `;
+        btn.onclick = () => selectQuestion(idx);
+        grid.appendChild(btn);
+      });
+    }
+
+    function selectQuestion(idx) {
+      stopPlayback();
+      state.qIndex = idx;
+      state.stepIndex = 0;
+      renderAll();
+    }
+
+    function stopPlayback() {
+      state.playing = false;
+      if (state.timer) {
+        clearInterval(state.timer);
+        state.timer = null;
+      }
+      document.getElementById("btnPlay").textContent = "▶ Play";
+    }
+
+    function togglePlay() {
+      if (state.playing) {
+        stopPlayback();
+        return;
+      }
+      const steps = getActiveSteps(getActiveQuestion());
+      if (state.stepIndex >= steps.length - 1) {
+        state.stepIndex = 0;
+      }
+      state.playing = true;
+      document.getElementById("btnPlay").textContent = "⏸ Pause";
+      const intervalMs = Math.round(1350 / state.speed);
+      state.timer = setInterval(() => {
+        const currSteps = getActiveSteps(getActiveQuestion());
+        if (state.stepIndex < currSteps.length - 1) {
+          state.stepIndex++;
+          renderAll();
+        } else {
+          stopPlayback();
+        }
+      }, intervalMs);
+    }
+
+    function renderStepDots(steps) {
+      const wrap = document.getElementById("stepDots");
+      wrap.innerHTML = "";
+      steps.forEach((_, i) => {
+        const d = document.createElement("div");
+        d.className = `step-dot ${i < state.stepIndex ? "visited" : ""} ${i === state.stepIndex ? "active" : ""}`;
+        d.title = `Step ${i + 1}: ${steps[i].title}`;
+        d.onclick = () => {
+          stopPlayback();
+          state.stepIndex = i;
+          renderAll();
+        };
+        wrap.appendChild(d);
+      });
+      document.getElementById("stepLabel").textContent = `Step ${state.stepIndex + 1} / ${steps.length}`;
+      document.getElementById("btnPrev").disabled = state.stepIndex === 0;
+      document.getElementById("btnNext").disabled = state.stepIndex >= steps.length - 1;
+    }
+
+    function renderGraph(steps) {
+      const visitedNodes = new Set();
+      const failedNodes = new Set();
+      const visitedEdges = new Set();
+
+      for (let i = 0; i <= state.stepIndex; i++) {
+        const s = steps[i];
+        visitedNodes.add(s.node);
+        if (s.fail) failedNodes.add(s.node);
+        if (i > 0) {
+          const key = `${steps[i - 1].node}->${s.node}`;
+          if (EDGE_MAP[key]) visitedEdges.add(EDGE_MAP[key]);
+        }
+      }
+
+      const activeNode = steps[state.stepIndex].node;
+      const allTraceNodes = new Set(steps.map(s => s.node));
+
+      document.querySelectorAll(".node-group").forEach(el => {
+        const nid = el.dataset.node;
+        el.classList.remove("active", "visited", "dimmed", "fail");
+        if (nid === activeNode) el.classList.add("active");
+        else if (visitedNodes.has(nid)) el.classList.add("visited");
+        else if (!allTraceNodes.has(nid)) el.classList.add("dimmed");
+        if (failedNodes.has(nid)) el.classList.add("fail");
+      });
+
+      const activeEdgeKey = state.stepIndex > 0 ? `${steps[state.stepIndex - 1].node}->${activeNode}` : null;
+      const activeEdgeId = activeEdgeKey ? EDGE_MAP[activeEdgeKey] : null;
+
+      document.querySelectorAll(".edge-path").forEach(el => {
+        el.classList.remove("active", "visited", "dimmed");
+        if (el.id === activeEdgeId) {
+          el.classList.add("active");
+          el.setAttribute("marker-end", "url(#arrow)");
+        } else if (visitedEdges.has(el.id)) {
+          el.classList.add("visited");
+          el.setAttribute("marker-end", "url(#arrow)");
+        } else {
+          el.classList.add("dimmed");
+          el.setAttribute("marker-end", "url(#arrowDim)");
+        }
+      });
+
+      const [cx, cy] = NODE_CENTERS[activeNode] || [120, 64];
+      document.getElementById("queryToken").setAttribute("transform", `translate(${cx}, ${cy})`);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function renderInspector(q, steps) {
+      const curr = steps[state.stepIndex];
+      const intent = state.mode === "know37" ? q.intent_37 : q.intent_38;
+      const st = state.mode === "know37" ? q.status_37 : q.status_38;
+      const stBadge = st === "pass"
+        ? `<span class="badge badge-green">PASS (Live E2E)</span>`
+        : st === "fixed"
+        ? `<span class="badge badge-teal">FIXED IN KNOW-38</span>`
+        : `<span class="badge badge-red">FAIL (KNOW-37)</span>`;
+
+      document.getElementById("inspectorQBadge").textContent = `${q.id} · ${q.hypothesis}`;
+
+      const decomp = (state.mode === "know37" && q.decomposed_37) ? q.decomposed_37 : q.decomposed;
+      const sqlText = (state.mode === "know37" && q.sql_37) ? q.sql_37 : q.sql;
+      const answerText = (state.mode === "know37" && q.answer_37) ? q.answer_37 : q.answer;
+
+      let html = `
+        <div class="query-banner">
+          <div class="query-meta">
+            <span class="badge badge-blue">${q.id}</span>
+            <span class="badge badge-purple">${intent}</span>
+            ${stBadge}
+          </div>
+          <p class="query-text">${escapeHtml(q.query)}</p>
+        </div>
+
+        <div class="step-card">
+          <h3>[${state.stepIndex + 1}/${steps.length}] ${escapeHtml(curr.title)}</h3>
+          <p>${escapeHtml(curr.desc)}</p>
+        </div>
+      `;
+
+      if (decomp) {
+        html += `
+          <div class="detail-section">
+            <h4>Hybrid Query Decomposition <span>${state.mode === "know37" ? "KNOW-37 Regex" : "KNOW-38 Structured LLM"}</span></h4>
+            <pre class="code-block">rag_query: ${escapeHtml(decomp.rag_query)}\nsql_query: ${escapeHtml(decomp.sql_query)}</pre>
+          </div>
+        `;
+      }
+
+      if (q.sop_docs && q.sop_docs.length) {
+        html += `
+          <div class="detail-section">
+            <h4>Retrieved ChromaDB SOP Docs <span>${q.sop_docs.length} docs</span></h4>
+            <pre class="code-block">${q.sop_docs.map(d => "• " + escapeHtml(d)).join("\n")}</pre>
+          </div>
+        `;
+      }
+
+      html += `
+        <div class="detail-section">
+          <h4>Auto-Ontology MCP SQL <span>rows: ${q.rows}</span></h4>
+          <pre class="code-block">${escapeHtml(sqlText)}</pre>
+        </div>
+      `;
+
+      html += `
+        <div class="detail-section">
+          <h4>Semantica PolicyVerdict &amp; W3C PROV-O</h4>
+          <div class="kv-grid">
+            <div class="kv-item"><div class="kv-k">shacl_valid / compliant</div><div class="kv-v">${q.policy.shacl_valid} / ${q.policy.is_compliant}</div></div>
+            <div class="kv-item"><div class="kv-k">PROV-O chain_head</div><div class="kv-v">${escapeHtml(q.prov.chain_head)} (valid=${q.prov.chain_valid})</div></div>
+            <div class="kv-item"><div class="kv-k">temporal_conflicts</div><div class="kv-v">${q.policy.temporal_conflicts.length ? escapeHtml(q.policy.temporal_conflicts[0]) : "None"}</div></div>
+            <div class="kv-item"><div class="kv-k">prov:Invalidation</div><div class="kv-v">${q.prov.invalidation_ids.length ? escapeHtml(q.prov.invalidation_ids.join(", ")) : "None"}</div></div>
+          </div>
+        </div>
+      `;
+
+      html += `
+        <div class="detail-section">
+          <h4>KNOW-37 Live Telemetry &amp; Final Answer</h4>
+          <div class="metrics-strip" style="margin-bottom:8px;">
+            <div class="metric-box"><div class="metric-val">${q.metrics_37.precision}</div><div class="metric-lbl">Precision</div></div>
+            <div class="metric-box"><div class="metric-val">${q.metrics_37.faithfulness}</div><div class="metric-lbl">Faithfulness</div></div>
+            <div class="metric-box"><div class="metric-val">${q.metrics_37.relevance}</div><div class="metric-lbl">Relevance</div></div>
+            <div class="metric-box"><div class="metric-val">${q.metrics_37.wall_ms}</div><div class="metric-lbl">Latency</div></div>
+          </div>
+          <pre class="code-block">${escapeHtml(answerText)}</pre>
+        </div>
+      `;
+
+      document.getElementById("inspectorBody").innerHTML = html;
+    }
+
+    function renderAll() {
+      const q = getActiveQuestion();
+      const steps = getActiveSteps(q);
+      if (state.stepIndex >= steps.length) state.stepIndex = steps.length - 1;
+      renderQuestionGrid();
+      renderStepDots(steps);
+      renderGraph(steps);
+      renderInspector(q, steps);
+    }
+
+    // Event bindings
+    document.querySelectorAll(".pill-btn").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".pill-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.filter = btn.dataset.filter;
+        const firstVisible = QUESTIONS.findIndex(q => state.filter === "ALL" || q.hypothesis === state.filter);
+        if (firstVisible >= 0 && state.filter !== "ALL" && QUESTIONS[state.qIndex].hypothesis !== state.filter) {
+          selectQuestion(firstVisible);
+        } else {
+          renderQuestionGrid();
+        }
+      };
+    });
+
+    document.querySelectorAll(".mode-btn").forEach(btn => {
+      btn.onclick = () => {
+        stopPlayback();
+        document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.mode = btn.dataset.mode;
+        state.stepIndex = 0;
+        renderAll();
+      };
+    });
+
+    document.querySelectorAll(".speed-btn").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".speed-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.speed = parseFloat(btn.dataset.speed);
+        if (state.playing) {
+          stopPlayback();
+          togglePlay();
+        }
+      };
+    });
+
+    document.getElementById("btnReset").onclick = () => {
+      stopPlayback();
+      state.stepIndex = 0;
+      renderAll();
+    };
+    document.getElementById("btnPrev").onclick = () => {
+      stopPlayback();
+      if (state.stepIndex > 0) { state.stepIndex--; renderAll(); }
+    };
+    document.getElementById("btnNext").onclick = () => {
+      stopPlayback();
+      const steps = getActiveSteps(getActiveQuestion());
+      if (state.stepIndex < steps.length - 1) { state.stepIndex++; renderAll(); }
+    };
+    document.getElementById("btnPlay").onclick = togglePlay;
+
+    document.querySelectorAll(".node-group").forEach(el => {
+      el.onclick = () => {
+        const nid = el.dataset.node;
+        const steps = getActiveSteps(getActiveQuestion());
+        const found = steps.findIndex(s => s.node === nid);
+        if (found >= 0) {
+          stopPlayback();
+          state.stepIndex = found;
+          renderAll();
+        }
+      };
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>
