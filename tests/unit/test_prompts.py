@@ -420,7 +420,12 @@ class TestIntentRouterPromptAndTuning:
         assert "hybrid_query" in prompt_text
         assert "rag_query" in prompt_text
         assert "sql_query" in prompt_text
-        assert "Which open purchase orders are there, along with their suppliers?" in prompt_text
+        assert (
+            "Count and list all open purchase orders (IsOrderFinalized = 0) with "
+            "PurchaseOrderID, OrderDate, ExpectedDeliveryDate, SupplierID, and SupplierName."
+            in prompt_text
+        )
+        assert "explicit row-retrieval or aggregation framing" in prompt_text
         assert "Sales.Orders" in prompt_text
         assert "Sales.Invoices" in prompt_text
         assert "StockItemTransactions" in prompt_text
