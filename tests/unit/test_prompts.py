@@ -452,11 +452,13 @@ class TestIntentRouterPromptAndTuning:
         assert "rag_query" in prompt_text
         assert "sql_query" in prompt_text
         assert (
-            "Count and list all open purchase orders (IsOrderFinalized = 0) with "
+            "Count and list all open (not finalized) purchase orders with "
             "PurchaseOrderID, OrderDate, ExpectedDeliveryDate, SupplierID, and SupplierName."
             in prompt_text
         )
-        assert "explicit row-retrieval or aggregation framing" in prompt_text
+        assert "Count and list order-to-cash records" in prompt_text
+        assert "dialect-neutral plain English" in prompt_text
+        assert "explicit aggregation and row-retrieval cue" in prompt_text
         assert "Sales.Orders" in prompt_text
         assert "Sales.Invoices" in prompt_text
         assert "StockItemTransactions" in prompt_text
